@@ -113,6 +113,9 @@ def register_uploaded_version(*, product, uploaded_file):
         raise FileVersionMismatch('Guarda primero un producto con clave de archivo privada.')
     if not uploaded_file or not 0 < uploaded_file.size <= 50 * 1024 * 1024:
         raise FileVersionMismatch('El archivo debe tener entre 1 byte y 50 MB.')
+    suffix = uploaded_file.name.rsplit('.', 1)[-1].lower() if '.' in uploaded_file.name else ''
+    if suffix not in ('pdf', 'xlsx', 'zip'):
+        raise FileVersionMismatch('Formato de archivo comercial no permitido.')
     object_identifier = product.private_file_key
     if not object_identifier.isascii() or not all(c.isalnum() or c in '-_' for c in object_identifier):
         raise FileVersionMismatch('La clave privada contiene caracteres no permitidos.')
@@ -138,6 +141,7 @@ def register_uploaded_version(*, product, uploaded_file):
                 product=product, backend=ProductFileVersion.Backend.LOCAL,
                 object_identifier=object_identifier, version_id=version_id,
                 sha256=digest.hexdigest(), size_bytes=size,
+                download_name=f'{product.slug}.{suffix}',
             )
             select_sellable_file_version(product_id=product.pk, version_id=version.pk)
         return version

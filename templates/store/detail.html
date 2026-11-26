@@ -21,11 +21,11 @@
     </div>
     <aside class="store-facts" aria-label="Detalles del producto">
       {% if product.price %}<p><strong>Precio</strong><span>{{ product.price|floatformat:2 }} {{ product.currency }}</span></p>{% endif %}
-      {% if show_test_checkout %}<a class="button store-test-checkout" href="{{ product.stripe_test_payment_url }}" rel="noreferrer">Probar compra en Stripe</a><p class="store-test-note">Pago de prueba. No se realizan cargos reales ni se entregan archivos.</p>{% endif %}
+      {% if show_test_checkout and not preview %}<form action="{% url 'store_checkout' product.slug %}" method="post">{% csrf_token %}<label for="checkout-email">Correo para recibir el acceso</label><input id="checkout-email" name="email" type="email" autocomplete="email" required maxlength="254"><button class="button store-test-checkout" type="submit">Comprar con Stripe TEST</button></form><p class="store-test-note">Pago simulado con tarjeta de prueba. No se realizan cargos reales.</p>{% endif %}
       {% if product.version %}<p><strong>Versión</strong><span>{{ product.version }}</span></p>{% endif %}
       {% if product.software_requirements %}<p><strong>Requisitos de software</strong><span>{{ product.software_requirements|linebreaksbr }}</span></p>{% endif %}
       {% if product.delivery_terms %}<p><strong>Condiciones de entrega</strong><span>{{ product.delivery_terms|linebreaksbr }}</span></p>{% endif %}
-      {% if not show_test_checkout %}<p class="store-unavailable">La compra en línea todavía no está disponible.</p>{% endif %}
+      {% if not show_test_checkout and not preview %}<p class="store-unavailable">La compra en línea todavía no está disponible.</p>{% endif %}
     </aside>
   </div>
   <p class="article-return"><a href="{% url 'store' %}">← Volver a la tienda</a></p>

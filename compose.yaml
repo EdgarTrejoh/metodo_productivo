@@ -25,11 +25,23 @@ services:
   web:
     build: .
     command: python manage.py runserver 0.0.0.0:8000
-    env_file: .env.docker
     environment:
+      DJANGO_ENV: local
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,testserver}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Define DJANGO_SECRET_KEY}
       DB_ENGINE: postgresql
+      PGDATABASE: ${PGDATABASE:?Define PGDATABASE}
+      PGUSER: ${PGWEBUSER:?Define PGWEBUSER}
+      PGPASSWORD: ${PGWEBPASSWORD:?Define PGWEBPASSWORD}
       PGHOST: db
       PGPORT: "5432"
+      STRIPE_TEST_ADAPTER_ENABLED: ${STRIPE_TEST_ADAPTER_ENABLED:-0}
+      STRIPE_TEST_RESTRICTED_KEY: ${STRIPE_TEST_RESTRICTED_KEY:-}
+      STRIPE_TEST_ACCOUNT_ID: ${STRIPE_TEST_ACCOUNT_ID:-}
+      STRIPE_TEST_WEBHOOK_SECRET: ${STRIPE_TEST_WEBHOOK_SECRET:-}
+      CHECKOUT_RETURN_ORIGIN: ${CHECKOUT_RETURN_ORIGIN:-http://127.0.0.1:8777}
+      STORE_TEST_CHECKOUT_ENABLED: "0"
       PRIVATE_RESOURCE_ROOT: /app/private_resources
       PRIVATE_PRODUCT_ROOT: /app/private_products
       DJANGO_EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
@@ -40,6 +52,80 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8777:8000"
+    volumes:
+      - ./manage.py:/app/manage.py:ro
+      - ./config:/app/config:ro
+      - ./core:/app/core:ro
+      - ./diagnostics:/app/diagnostics:ro
+      - ./leads:/app/leads:ro
+      - ./analytics:/app/analytics:ro
+      - ./content:/app/content:ro
+      - ./store:/app/store:ro
+      - ./scripts:/app/scripts:ro
+      - ./templates:/app/templates:ro
+      - ./static:/app/static:ro
+      - editorial_media:/app/local_media
+      - private_resources:/app/private_resources:ro
+      - private_products:/app/private_products
+
+  finance:
+    build: .
+    command: python manage.py process_test_payments
+    environment:
+      DJANGO_ENV: local
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-1}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,testserver}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Define DJANGO_SECRET_KEY}
+      DB_ENGINE: postgresql
+      PGDATABASE: ${PGDATABASE:?Define PGDATABASE}
+      PGUSER: ${PGWEBUSER:?Define PGWEBUSER}
+      PGPASSWORD: ${PGWEBPASSWORD:?Define PGWEBPASSWORD}
+      PGFINANCEUSER: ${PGFINANCEUSER:?Define PGFINANCEUSER}
+      PGFINANCEPASSWORD: ${PGFINANCEPASSWORD:?Define PGFINANCEPASSWORD}
+      PGHOST: db
+      PGPORT: "5432"
+      STRIPE_TEST_ADAPTER_ENABLED: ${STRIPE_TEST_ADAPTER_ENABLED:-0}
+      STRIPE_TEST_RESTRICTED_KEY: ${STRIPE_TEST_RESTRICTED_KEY:-}
+      STRIPE_TEST_ACCOUNT_ID: ${STRIPE_TEST_ACCOUNT_ID:-}
+      CHECKOUT_RETURN_ORIGIN: ${CHECKOUT_RETURN_ORIGIN:-http://127.0.0.1:8777}
+      PRIVATE_RESOURCE_ROOT: /app/private_resources
+      PRIVATE_PRODUCT_ROOT: /app/private_products
+      DJANGO_EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+      DJANGO_EMAIL_HOST: mailpit
+      DJANGO_EMAIL_PORT: "1025"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./manage.py:/app/manage.py:ro
+      - ./config:/app/config:ro
+      - ./core:/app/core:ro
+      - ./diagnostics:/app/diagnostics:ro
+      - ./leads:/app/leads:ro
+      - ./analytics:/app/analytics:ro
+      - ./content:/app/content:ro
+      - ./store:/app/store:ro
+      - ./templates:/app/templates:ro
+      - ./static:/app/static:ro
+      - editorial_media:/app/local_media
+      - private_resources:/app/private_resources:ro
+      - private_products:/app/private_products
+
+  maintenance:
+    profiles: ["maintenance"]
+    build: .
+    env_file: .env.docker
+    environment:
+      DB_ENGINE: postgresql
+      PGHOST: db
+      PGPORT: "5432"
+      STRIPE_TEST_ADAPTER_ENABLED: "0"
+      STRIPE_TEST_RESTRICTED_KEY: ""
+      PRIVATE_RESOURCE_ROOT: /app/private_resources
+      PRIVATE_PRODUCT_ROOT: /app/private_products
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - ./manage.py:/app/manage.py:ro
       - ./config:/app/config:ro

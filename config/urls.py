@@ -17,8 +17,13 @@ from analytics.views import home_cta
 from content.admin import ArticleAdmin, MediaAssetAdmin, VideoAdmin
 from content.models import Article, MediaAsset, Video
 from content import views as content_views
-from store.admin import DigitalProductAdmin
-from store.models import DigitalProduct
+from store.admin import (CheckoutRequestAdmin, DeliveryAccessAdmin,
+    DeliveryDownloadAttemptAdmin, DeliveryEntitlementAdmin, DeliveryRecoveryRequestAdmin,
+    DigitalProductAdmin, FinancialVerificationAdmin, OrderAdmin, PaymentAttemptAdmin,
+    PaymentProviderEventAdmin)
+from store.models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
+    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialVerification,
+    Order, PaymentAttempt, PaymentProviderEvent)
 from store import views as store_views
 from django.contrib import admin
 from django.views.generic import RedirectView
@@ -39,6 +44,13 @@ site.register(Article, ArticleAdmin)
 site.register(MediaAsset, MediaAssetAdmin)
 site.register(Video, VideoAdmin)
 site.register(DigitalProduct, DigitalProductAdmin)
+for model, configuration in ((Order, OrderAdmin), (PaymentAttempt, PaymentAttemptAdmin),
+        (CheckoutRequest, CheckoutRequestAdmin), (PaymentProviderEvent, PaymentProviderEventAdmin),
+        (FinancialVerification, FinancialVerificationAdmin),
+        (DeliveryEntitlement, DeliveryEntitlementAdmin), (DeliveryAccess, DeliveryAccessAdmin),
+        (DeliveryDownloadAttempt, DeliveryDownloadAttemptAdmin),
+        (DeliveryRecoveryRequest, DeliveryRecoveryRequestAdmin)):
+    site.register(model, configuration)
 site.register(ContactSubmission, ContactSubmissionAdmin)
 urlpatterns = [
     path('', portal_views.home, name='home'),
@@ -54,6 +66,13 @@ urlpatterns = [
     path('blog/videos/', content_views.video_catalog, name='video_catalog'),
     path('blog/<slug:slug>/', content_views.detail, name='article_detail'),
     path('tienda/', store_views.index, name='store'),
+    path('tienda/comprar/<slug:slug>/', store_views.checkout, name='store_checkout'),
+    path('tienda/nueva-compra/<slug:slug>/', store_views.restart_checkout, name='store_restart_checkout'),
+    path('tienda/resultado/', store_views.result, name='store_result'),
+    path('tienda/stripe/webhook/', store_views.webhook, name='store_webhook'),
+    path('tienda/acceso/<uuid:access_id>/<str:token>/', store_views.access, name='store_access'),
+    path('tienda/acceso/<uuid:access_id>/<str:token>/descargar/', store_views.download, name='store_download'),
+    path('tienda/recuperar/', store_views.recover, name='store_recover'),
     path('tienda/<slug:slug>/', store_views.detail, name='store_detail'),
     path('editorial/media/<uuid:image_id>/', content_views.editorial_image, name='editorial_image'),
     path('contacto/', portal_views.contact, name='contact'),

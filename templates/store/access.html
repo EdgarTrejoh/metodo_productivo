@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}Acceso digital | Método Productivo{% endblock %}
+{% block content %}<section class="interior-main"><h1>Acceso a tu producto digital</h1>
+{% if error %}<p role="alert">{{ error }}</p><a href="{% url 'store_recover' %}">Solicitar un enlace nuevo</a>
+{% else %}<p>{{ access_record.entitlement.order.product_name_snapshot }}</p><p>Válido hasta {{ access_record.entitlement.expires_at|date:'d/m/Y H:i' }}. Descargas restantes: {{ remaining }}.</p>
+{% if remaining %}<form method="post" action="{% url 'store_download' access_record.public_id token %}">{% csrf_token %}<button class="button" type="submit">Descargar archivo adquirido</button></form>{% endif %}
+<p><a href="{% url 'store_recover' %}">Recuperar acceso</a></p>{% endif %}</section>{% endblock %}

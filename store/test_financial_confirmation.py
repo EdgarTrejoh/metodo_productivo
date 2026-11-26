@@ -12,17 +12,20 @@ from unittest.mock import Mock
 import psycopg
 from psycopg import sql
 from django.contrib import admin
+from django.core import mail
 from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
 from store.checkout_services import start_checkout
+from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
+    ensure_access, recover_email, resolve_access, send_delivery_notice, stream_private_version)
 from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
 from store.financial_services import reconcile_simulated_payment, reconcile_test_payment
 from store.stripe_test_provider import StripeTestProvider
 from store.test_stripe_test_provider import Page
-from store.models import (DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
+from store.models import (DeliveryDownloadAttempt, DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
                           PaymentAttempt, PaymentProviderEvent)
 from store.test_checkout_sessions import checkout_fixture
 from store.test_webhook_evidence import CONFIG, event_body, signed
@@ -103,6 +106,104 @@ class FinancialConfirmationTests(TransactionTestCase):
         finance = finance or self.role_connection('mp_b03d_test_finance')
         return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
             finance_connection=finance, provider_event_id=provider_event_id)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       CHECKOUT_RETURN_ORIGIN='http://127.0.0.1:8777')
+    def test_browser_delivery_recovery_limit_and_controlled_expiry(self):
+        self.order.refresh_from_db()
+        self.order.buyer_email = 'comprador-sintetico@example.invalid'
+        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        result = self.reconcile()
+        self.assertEqual(result.state, 'applied')
+        entitlement = DeliveryEntitlement.objects.select_related('order').get(pk=result.entitlement_id)
+        access = ensure_access(entitlement)
+        self.assertTrue(send_delivery_notice(access))
+        self.assertFalse(send_delivery_notice(access))
+        self.assertEqual(len(mail.outbox), 1)
+        original_token = _token(access)
+        self.assertEqual(resolve_access(access.public_id, original_token).pk, access.pk)
+        version, first = begin_download(access)
+        self.assertGreater(len(b''.join(stream_private_version(version, first))), 0)
+        self.assertEqual(completed_count(access), 1)
+        expiring_version, expiring_attempt = begin_download(access)
+        stream = stream_private_version(expiring_version, expiring_attempt)
+        self.assertGreater(len(next(stream)), 0)
+        from unittest.mock import patch
+        with patch('store.delivery_services.timezone.now', return_value=entitlement.expires_at):
+            self.assertEqual(list(stream), [])
+        expiring_attempt.refresh_from_db()
+        self.assertEqual(expiring_attempt.state, DeliveryDownloadAttempt.State.INTERRUPTED)
+        self.assertEqual(completed_count(access), 1)
+        self.assertTrue(recover_email(access.email, '127.0.0.1'))
+        access.refresh_from_db()
+        self.assertEqual(len(mail.outbox), 2)
+        with self.assertRaises(AccessDenied):
+            resolve_access(access.public_id, original_token)
+        renewed = resolve_access(access.public_id, _token(access))
+        self.assertEqual(renewed.pk, access.pk)
+        second_version, second = begin_download(access)
+        third_version, third = begin_download(access)
+        with self.assertRaises(AccessDenied):
+            begin_download(access)
+        b''.join(stream_private_version(second_version, second))
+        b''.join(stream_private_version(third_version, third))
+        self.assertEqual(completed_count(access), 3)
+        with self.assertRaises(AccessDenied):
+            begin_download(access)
+        with self.subTest('expiry'), self.settings(USE_TZ=True):
+            from unittest.mock import patch
+            with patch('store.delivery_services.timezone.now', return_value=entitlement.expires_at):
+                with self.assertRaises(AccessDenied):
+                    resolve_access(access.public_id, _token(access))
+
+    def test_parallel_download_reservations_respect_limit(self):
+        self.order.refresh_from_db()
+        self.order.buyer_email = 'paralelo@example.invalid'
+        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        result = self.reconcile()
+        access = ensure_access(DeliveryEntitlement.objects.select_related('order').get(
+            pk=result.entitlement_id))
+        barrier = Barrier(6)
+
+        def reserve(_):
+            try:
+                barrier.wait(timeout=10)
+                begin_download(access)
+                return True
+            except AccessDenied:
+                return False
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(reserve, range(6)))
+        self.assertEqual(sum(results), 3)
+        self.assertEqual(DeliveryDownloadAttempt.objects.filter(
+            access=access, state=DeliveryDownloadAttempt.State.RESERVED).count(), 3)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       CHECKOUT_RETURN_ORIGIN='http://127.0.0.1:8777')
+    def test_parallel_recovery_respects_email_limit(self):
+        self.order.refresh_from_db()
+        self.order.buyer_email = 'recuperacion@example.invalid'
+        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        result = self.reconcile()
+        access = ensure_access(DeliveryEntitlement.objects.select_related('order').get(
+            pk=result.entitlement_id))
+        barrier = Barrier(6)
+
+        def recover(_):
+            try:
+                barrier.wait(timeout=10)
+                return recover_email(access.email, '127.0.0.1')
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(recover, range(6)))
+        self.assertEqual(sum(results), 3)
+        access.refresh_from_db()
+        self.assertEqual(access.token_generation, 4)
 
     @override_settings(STRIPE_TEST_ADAPTER_ENABLED=True)
     def test_sdk_contract_confirms_synthetic_payment_via_restricted_role(self):

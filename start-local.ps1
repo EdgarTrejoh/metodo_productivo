@@ -10,13 +10,14 @@ function Invoke-Compose {
 }
 
 Invoke-Compose up -d db mailpit
-Invoke-Compose build web
+Invoke-Compose build web finance maintenance
 if ($ApplyReviewedMigrations) {
-    Invoke-Compose run --rm --no-deps web python manage.py migrate --noinput
+    Invoke-Compose run --rm --no-deps maintenance python manage.py migrate --noinput
+    Invoke-Compose run --rm --no-deps maintenance python manage.py shell -c "exec(open('scripts/provision_local_roles.py').read())"
 } else {
-    Invoke-Compose run --rm --no-deps web python manage.py migrate --check
+    Invoke-Compose run --rm --no-deps maintenance python manage.py migrate --check
 }
-Invoke-Compose up -d web
+Invoke-Compose up -d web finance
 
 function Test-Http([string]$Url) {
     for ($attempt = 0; $attempt -lt 15; $attempt++) {
@@ -30,6 +31,8 @@ function Test-Http([string]$Url) {
 }
 Test-Http 'http://127.0.0.1:8777/health/'
 Test-Http 'http://127.0.0.1:8778/'
+$financeState = docker compose -p mpint02integration --env-file .env.docker -f compose.yaml ps --status running --services
+if ($financeState -notcontains 'finance') { throw 'El conciliador financiero TEST no permanece activo.' }
 
 $listener = $false
 try {

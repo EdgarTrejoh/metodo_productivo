@@ -7,7 +7,9 @@ from django.urls import path
 
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
-from .models import DigitalProduct
+from .models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
+    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialVerification,
+    Order, PaymentAttempt, PaymentProviderEvent)
 
 
 class DigitalProductAdminForm(forms.ModelForm):
@@ -47,7 +49,7 @@ class DigitalProductAdmin(admin.ModelAdmin):
         'version', 'software_requirements', 'contents', 'delivery_terms',
         'price', 'currency', 'private_file_key', 'commercial_file', 'sellable_file_version',
         'commercial_status', 'stripe_environment',
-        'stripe_product_id', 'stripe_price_id', 'stripe_test_payment_url',
+        'stripe_product_id', 'stripe_price_id',
         'published_at', 'created_at', 'updated_at',
     )
     actions = ('retire_selected', 'prepare_test_sale')
@@ -101,3 +103,75 @@ class DigitalProductAdmin(admin.ModelAdmin):
                 self.message_user(request, f'{product.name}: {exc}', messages.WARNING)
             else:
                 self.message_user(request, f'{product.name}: precio TEST verificado.', messages.SUCCESS)
+
+
+class StoreReadOnlyAdmin(admin.ModelAdmin):
+    actions = None
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class OrderAdmin(StoreReadOnlyAdmin):
+    list_display = ('public_id', 'product_name_snapshot', 'buyer_email', 'amount_minor',
+                    'currency', 'state', 'created_at', 'paid_at')
+    list_filter = ('state', 'environment', 'currency', 'created_at')
+    search_fields = ('public_id', 'buyer_email', 'product_name_snapshot')
+
+
+class PaymentAttemptAdmin(StoreReadOnlyAdmin):
+    list_display = ('order', 'attempt_number', 'state', 'provider_account_id',
+                    'checkout_session_id', 'created_at', 'completed_at')
+    list_filter = ('state', 'environment', 'created_at')
+    search_fields = ('checkout_session_id', 'payment_intent_id', 'order__buyer_email')
+
+
+class CheckoutRequestAdmin(StoreReadOnlyAdmin):
+    list_display = ('attempt', 'state', 'started_at', 'session_expires_at')
+    list_filter = ('state', 'started_at')
+
+
+class PaymentProviderEventAdmin(StoreReadOnlyAdmin):
+    list_display = ('external_event_id', 'event_type', 'state', 'reason_code', 'verified_at')
+    list_filter = ('state', 'event_type', 'environment', 'verified_at')
+    search_fields = ('external_event_id', 'external_object_id')
+
+
+class FinancialVerificationAdmin(StoreReadOnlyAdmin):
+    list_display = ('order', 'state', 'reason_code', 'paid_at', 'checked_at', 'applied_at')
+    list_filter = ('state', 'environment', 'checked_at')
+    search_fields = ('session_id', 'payment_intent_id', 'order__buyer_email')
+
+
+class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
+    list_display = ('order', 'status', 'paid_at', 'expires_at', 'download_limit', 'completed_downloads')
+    list_filter = ('status', 'environment', 'expires_at')
+    search_fields = ('order__buyer_email', 'order__product_name_snapshot')
+
+    @admin.display(description='Descargas completadas')
+    def completed_downloads(self, obj):
+        return DeliveryDownloadAttempt.objects.filter(
+            access__entitlement=obj, state=DeliveryDownloadAttempt.State.COMPLETED).count()
+
+
+class DeliveryAccessAdmin(StoreReadOnlyAdmin):
+    list_display = ('public_id', 'email', 'token_generation', 'emailed_generation', 'last_emailed_at')
+    list_filter = ('created_at', 'last_emailed_at')
+    search_fields = ('email', 'public_id')
+
+
+class DeliveryDownloadAttemptAdmin(StoreReadOnlyAdmin):
+    list_display = ('access', 'state', 'started_at', 'finished_at')
+    list_filter = ('state', 'started_at')
+    search_fields = ('access__email',)
+
+
+class DeliveryRecoveryRequestAdmin(StoreReadOnlyAdmin):
+    list_display = ('created_at', 'accepted')
+    list_filter = ('accepted', 'created_at')

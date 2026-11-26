@@ -73,6 +73,8 @@ class StripeTestProviderTests(SimpleTestCase):
         args, kwargs = self.client.v1.checkout.sessions.create.call_args
         self.assertEqual(args[0]['line_items'], [{'price': 'price_test', 'quantity': 1}])
         self.assertEqual(args[0]['allowed_payment_method_types'], ['card'])
+        self.assertEqual(args[0]['payment_intent_data']['capture_method'], 'automatic')
+        self.assertEqual(args[0]['currency'], 'mxn')
         self.assertNotIn('payment_method_types', args[0])
         self.assertEqual(kwargs['options'], {'idempotency_key': 'synthetic-key'})
 

@@ -37,6 +37,8 @@ def sync_test_catalog(product_id, *, provider=None):
             raise CatalogSyncPending('Solo se permite un producto con moneda MXN y entorno TEST.')
         if product.price is None or product.price <= 0:
             raise CatalogSyncPending('Define un precio positivo antes de preparar la venta.')
+        if _minor(product.price) < 1000:
+            raise CatalogSyncPending('Stripe requiere al menos 10.00 MXN para una compra con tarjeta.')
         if not product.sellable_file_version_id:
             raise CatalogSyncPending('Carga y verifica el archivo comercial antes de preparar la venta.')
         if product.stripe_product_id:

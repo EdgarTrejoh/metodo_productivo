@@ -63,8 +63,11 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
         raise InvalidOrderOperation('La operación requiere UUID.')
     if not return_origin or return_origin != settings.CHECKOUT_RETURN_ORIGIN:
         raise InvalidOrderOperation('El retorno debe usar el origen configurado.')
-    if real_test and urlsplit(return_origin).scheme != 'https':
-        raise InvalidOrderOperation('Stripe TEST requiere retornos HTTPS.')
+    parsed_origin = urlsplit(return_origin)
+    if real_test and parsed_origin.scheme != 'https' and not (
+            settings.DJANGO_ENV == 'local' and parsed_origin.scheme == 'http'
+            and parsed_origin.hostname in ('localhost', '127.0.0.1')):
+        raise InvalidOrderOperation('Stripe TEST requiere HTTPS fuera de localhost.')
     success_url = _return_url(return_origin, '/tienda/resultado/?estado=pendiente')
     cancel_url = _return_url(return_origin, '/tienda/resultado/?estado=cancelado')
     order = assert_order_checkout_ready(order_id)

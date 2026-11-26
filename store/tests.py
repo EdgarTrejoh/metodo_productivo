@@ -238,10 +238,9 @@ class StoreTests(TransactionTestCase):
             ))
         self.verified_admin()
         response = self.client.get(reverse('otpadmin:store_digitalproduct_add'))
-        self.assertContains(response, 'Enlace de pago Stripe TEST')
-        self.assertContains(response, 'Solo para el piloto local')
+        self.assertNotContains(response, 'Enlace de pago Stripe TEST')
 
-    def test_test_checkout_requires_all_conditions_and_does_not_attach_to_demo(self):
+    def test_legacy_payment_link_never_bypasses_integrated_checkout(self):
         demo = DigitalProduct.objects.create(**self.data(
             slug='demo-299', name='DEMO sintético', price='299.00',
             status=PublicationStatus.PUBLISHED,
@@ -252,20 +251,14 @@ class StoreTests(TransactionTestCase):
         ))
         product_url = reverse('store_detail', args=[product.slug])
         demo_url = reverse('store_detail', args=[demo.slug])
-        with override_settings(DEBUG=True, STORE_TEST_CHECKOUT_ENABLED=True):
+        with override_settings(DEBUG=True, STORE_TEST_CHECKOUT_ENABLED=True, STRIPE_TEST_ADAPTER_ENABLED=True):
             response = self.client.get(product_url)
-            self.assertContains(response, f'href="{TEST_LINK}"')
-            self.assertContains(response, 'Probar compra en Stripe')
-            self.assertContains(response, 'Pago de prueba. No se realizan cargos reales ni se entregan archivos.')
-            self.assertNotContains(self.client.get(demo_url), 'Probar compra en Stripe')
+            self.assertNotContains(response, TEST_LINK)
+            self.assertContains(response, 'La compra en línea todavía no está disponible.')
+            self.assertNotContains(self.client.get(demo_url), 'Comprar con Stripe TEST')
             product.status = PublicationStatus.DRAFT
             product.save()
             self.assertEqual(self.client.get(product_url).status_code, 404)
             product.status = PublicationStatus.PUBLISHED
             product.save()
-            with override_settings(DEBUG=False):
-                self.assertNotContains(self.client.get(product_url), 'Probar compra en Stripe')
-            DigitalProduct.objects.filter(pk=product.pk).update(stripe_test_payment_url='https://example.com/test_invalid')
-            self.assertNotContains(self.client.get(product_url), 'Probar compra en Stripe')
-        with override_settings(STORE_TEST_CHECKOUT_ENABLED=False):
-            self.assertNotContains(self.client.get(product_url), 'Probar compra en Stripe')
+            self.assertNotContains(self.client.get(product_url), TEST_LINK)

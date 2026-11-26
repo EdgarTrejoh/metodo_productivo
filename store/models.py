@@ -116,6 +116,7 @@ class ProductFileVersion(models.Model):
     version_id = models.CharField(max_length=180)
     sha256 = models.CharField(max_length=64, validators=[RegexValidator(r'\A[0-9a-f]{64}\Z')])
     size_bytes = models.PositiveBigIntegerField()
+    download_name = models.CharField(max_length=180, blank=True)
     last_verified_at = models.DateTimeField(null=True, blank=True)
     last_verification_result = models.CharField(max_length=24, blank=True)
     available_for_sale = models.BooleanField(default=False)
@@ -671,3 +672,41 @@ class DeliveryEntitlement(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError('Los derechos no pueden eliminarse.')
+
+
+class DeliveryAccess(models.Model):
+    """Enlace rotativo para un derecho financiero ya concedido."""
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    entitlement = models.OneToOneField(DeliveryEntitlement, on_delete=models.PROTECT, related_name='browser_access')
+    email = models.EmailField()
+    token_generation = models.PositiveIntegerField(default=1)
+    emailed_generation = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_emailed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return str(self.public_id)
+
+
+class DeliveryDownloadAttempt(models.Model):
+    class State(models.TextChoices):
+        RESERVED = 'reserved', 'Reserva activa'
+        COMPLETED = 'completed', 'Descarga completada'
+        INTERRUPTED = 'interrupted', 'Descarga interrumpida'
+
+    access = models.ForeignKey(DeliveryAccess, on_delete=models.PROTECT, related_name='download_attempts')
+    state = models.CharField(max_length=12, choices=State.choices, default=State.RESERVED)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+
+class DeliveryRecoveryRequest(models.Model):
+    email_sha256 = models.CharField(max_length=64)
+    source_sha256 = models.CharField(max_length=64)
+    accepted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['email_sha256', 'created_at'], name='store_deliv_email_s_1c8c09_idx'),
+                   models.Index(fields=['source_sha256', 'created_at'], name='store_deliv_source__b1015a_idx')]
