@@ -13,24 +13,24 @@
 
 Desde este worktree, `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-local.ps1` inicia y comprueba los servicios. La opción `-ApplyReviewedMigrations` se reserva a una migración previamente revisada; el arranque ordinario solo exige que ya estén aplicadas. El script detecta si existe un listener Stripe CLI para `http://127.0.0.1:8777/tienda/stripe/webhook/`, pero no lo inicia ni administra. El 26 de noviembre se detuvieron **solo** los cuatro servicios aislados y el script los volvió a levantar; respondió HTTP 200 en portal y Mailpit y quedó activo el conciliador. Los contenedores y volúmenes conservaron el pedido TEST y los mensajes.
 
-El usuario administrador activo y su dispositivo TOTP confirmado se trasladaron desde el entorno operativo mediante una transferencia en memoria y una lectura de origen sin modificaciones. Se verificó 1 administrador activo y 1 dispositivo confirmado en la base aislada. Se usan las credenciales y el autenticador habituales; no se incluyen en este documento. No se ha verificado aún el inicio de sesión humano ni las altas editoriales y comerciales en el Admin integrado.
+El usuario administrador activo y su dispositivo TOTP confirmado se trasladaron desde el entorno operativo mediante una transferencia en memoria y una lectura de origen sin modificaciones. Se verificó 1 administrador activo y 1 dispositivo confirmado en la base aislada. El promotor inició sesión en el Admin integrado con sus credenciales y TOTP habituales, sin comunicarlos al agente. Desde esa sesión se crearon un artículo, un video y un producto digital nuevos. El archivo PDF sintético se cargó manualmente desde el formulario, por una limitación de la extensión de automatización de Chrome; el listado confirmó «Versión privada 2 verificada y seleccionada».
 
 ## Identificación y límites de la versión
 
 - Rama: `integracion/cierre-local-2026-11-26`, basada en `origin/main` `cbe51c0`.
-- Commits de integración: `6e026fd`, `bc0a219`, `1aa1376`, `eb1b2ba`, `5507059`. La versión efectivamente probada es `5507059` más la importación aislada de administrador/OTP y datos sintéticos, sin cambios pendientes de código en ese punto.
+- Commits de integración: `6e026fd`, `bc0a219`, `1aa1376`, `eb1b2ba`, `5507059`, `3d701f9`, `4c8f484`. La última suite completa probó el código de `5507059`; los commits posteriores documentaron y comprobaron recorridos de navegador sin cambiar la lógica de aplicación. La base aislada contiene la importación del administrador/OTP y datos sintéticos.
 - Proyecto Docker: `mpint02integration`; PostgreSQL, Mailpit, medios y archivos privados en volúmenes exclusivos. La configuración sensible reside únicamente en `.env.docker` ignorado por Git.
 - Dependencias: Python 3.12, Django 5.2.18, PostgreSQL 16, Mailpit 1.27 y Stripe SDK definido en `requirements.txt`.
 - Migraciones aplicadas **solo** a la base aislada: cadena remota `store` 0001–0016 y nuevas 0017–0019. `makemigrations --check --dry-run`: sin cambios detectados. No se ejecutó ninguna migración integrada sobre la base operativa.
-- Datos sintéticos: un producto digital de 20.00 MXN publicado, con archivo privado y Price TEST; órdenes de exploración y un pedido TEST confirmado. Los pedidos previos con resultado incierto o en revisión se conservaron por trazabilidad. Un pago TEST previo quedó en revisión porque Stripe había usado `automatic_async`, incompatible con la regla B-03D `capture_method=automatic`. El nuevo Checkout solicita `automatic` explícitamente. No se infirió ni concedió un derecho sobre el pedido en revisión.
+- Datos sintéticos: dos productos digitales de 20.00 MXN publicados, con archivo privado y Price TEST; el segundo se creó, configuró y preparó para venta exclusivamente desde Django Admin. Hay órdenes de exploración y un pedido TEST confirmado del primer producto. El Checkout del segundo producto se abrió en Stripe TEST y se canceló sin pago ni derecho de entrega. Los pedidos previos con resultado incierto o en revisión se conservaron por trazabilidad. Un pago TEST previo quedó en revisión porque Stripe había usado `automatic_async`, incompatible con la regla B-03D `capture_method=automatic`. El nuevo Checkout solicita `automatic` explícitamente. No se infirió ni concedió un derecho sobre el pedido en revisión.
 
 ## Reutilización y conciliación por componente
 
 | Componente | Reutilizado / adaptado / nuevo | Evidencia |
 | --- | --- | --- |
 | Portal, Home, Check, calculadora, recurso, Inflación Copilot | Se conservó la base remota y se adaptaron plantillas locales; Inflación Copilot sigue siendo enlace externo | Navegación, cálculo 20 unidades para 1,000/100/50 MXN, Check completo con PDF y plantilla Excel desde navegador |
-| Artículos y videos | Se conservó el modelo y Admin; se adaptó la experiencia local y se añadió catálogo completo de videos publicados | Suite PostgreSQL; listado público accesible, vacío en la base aislada. Altas desde Admin aún no ejecutadas aquí |
-| Productos | Se conservó `DigitalProduct`; se adaptó el formulario Admin para cargar un archivo privado y seleccionar versión; se añadió sincronización TEST idempotente de Product y Price | API TEST creó/reutilizó Product/Price; producto sintético visible y comprable. Falta alta de uno nuevo exclusivamente desde Admin en navegador |
+| Artículos y videos | Se conservó el modelo y Admin; se adaptó la experiencia local y se añadió catálogo completo de videos publicados | «Artículo sintético de integración» y «Video sintético de integración» creados y publicados desde Admin; artículo abierto y video listado con enlace de YouTube en el portal. No se verificó la reproducción externa de YouTube |
+| Productos | Se conservó `DigitalProduct`; se adaptó el formulario Admin para cargar un archivo privado y seleccionar versión; se añadió sincronización TEST idempotente de Product y Price | «Producto nuevo desde Admin TEST» creado con PDF privado desde Admin; acción «Preparar venta y precio Stripe TEST» ejecutada; catálogo y ficha públicos con 20.00 MXN y botón de compra; sesión Checkout TEST abierta sin alta manual en Stripe |
 | Identidad de archivo | Se conservaron `ProductFileVersion`, snapshots de orden y guardas; se añadió carga privada local y nombre de descarga | Descarga de la versión fotografiada; prueba de identidad y hash; migraciones 0017–0019 |
 | Checkout | Se conservan `Order`, `PaymentAttempt`, `CheckoutRequest` y adaptador TEST; se añadieron formulario y retorno público | Stripe Checkout TEST real en navegador; POST repetido conserva intención y estado incierto; compra nueva requiere acción explícita |
 | Webhook y confirmación | Se conservan recepción firmada, `FinancialVerification`, función SQL B-03D y rol financiero separado; nuevo trabajador TEST aislado | Evento firmado `checkout.session.completed` aplicado, verificación `applied`, pedido `paid`, derecho único y `paid_at` tomado del evento financiero |
@@ -53,6 +53,8 @@ Pruebas focalizadas posteriores: 14/14 del adaptador Stripe TEST; 1/1 de entrega
 
 En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 MXN; retorno inicialmente pendiente; luego pedido pagado por conciliación. La evidencia SQL aislada mostró `FinancialVerification.applied`, webhook asociado `applied`, un `DeliveryEntitlement`, fuente temporal `stripe_pi_succeeded_event_created` e igualdad de `Order.paid_at` con la fecha verificada. Mailpit mostró confirmación y recuperación; el archivo privado se descargó; el enlace anterior fue rechazado. La descarga falló una vez por `SELECT FOR UPDATE` sobre la tabla protegida; se restringió el bloqueo a `DeliveryAccess` y se volvió a ejecutar con éxito. El SMTP falló inicialmente porque `EMAIL_HOST`/`EMAIL_PORT` no se leían desde la configuración local; se corrigió y el trabajador reintentó sin repetir el pago.
 
+Posteriormente, el Admin OTP permitió dar de alta y publicar artículo, video y producto nuevos. El artículo apareció en `/blog/` y se abrió su página individual; el video apareció en el catálogo público con descripción y enlace YouTube. El producto mostró «Preparado para Checkout TEST» después de la acción administrativa, apareció en `/tienda/` y abrió una sesión de Stripe Checkout TEST por 20.00 MXN. Se canceló esa sesión: el retorno mostró «No se ha confirmado el pago», el pedido permaneció «En espera de pago» y no se atribuye a ese producto una compra pagada ni una entrega. Desde Django Admin se consultaron los listados de pedidos y verificaciones financieras; otros listados operativos siguen pendientes de recorrido manual. En ancho reducido, Chrome reportó `innerWidth=433` y `scrollWidth=416`; la captura visual falló por tiempo de espera y no se acreditó un viewport efectivo de 390 px.
+
 ## Matriz E2E técnica
 
 `VT` = verificado técnicamente; `PV` = parcialmente verificado; `NE` = no ejecutado. Ningún estado implica aceptación del promotor.
@@ -60,13 +62,13 @@ En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 
 | ID | Estado | Método y evidencia; límite o validación manual pendiente |
 | --- | --- | --- |
 | 01 | PV | Home, menú, secciones principales, pie y breadcrumbs en navegador; falta barrido de todos los enlaces |
-| 02 | NE | Alta de artículo desde Admin integrado pendiente del inicio de sesión OTP del promotor |
-| 03 | PV | Vista pública y pruebas automáticas; catálogo aislado vacío, falta artículo nuevo de Admin |
-| 04 | NE | Alta de video desde Admin integrado pendiente |
-| 05 | PV | Catálogo público accesible y pruebas automáticas; sin video publicado para reproducir aquí |
-| 06 | PV | Formulario y acción Admin implementados; producto sintético creado por herramienta de desarrollo, no desde Admin en navegador |
-| 07 | VT | Producto sintético publicado visible en tienda y ficha; falta repetir con producto nuevo de Admin |
-| 08 | VT | Formulario de compra y creación de sesión Stripe TEST desde navegador |
+| 02 | VT | Artículo nuevo creado y publicado desde Django Admin OTP en Chrome |
+| 03 | VT | El artículo nuevo apareció en `/blog/` y se abrió su página individual |
+| 04 | VT | Video YouTube nuevo creado y publicado desde Django Admin OTP en Chrome |
+| 05 | PV | El video nuevo apareció en catálogo público con descripción y enlace; reproducción externa no verificada |
+| 06 | VT | Producto nuevo creado en Admin con PDF privado; versión verificada y acción de sincronización Product/Price Stripe TEST ejecutada sin alta manual en Stripe |
+| 07 | VT | Producto nuevo visible en catálogo y ficha públicos con 20.00 MXN y botón Checkout TEST |
+| 08 | VT | Formulario de compra y creación de sesión Stripe TEST desde navegador, repetido con producto nuevo de Admin |
 | 09 | VT | Pago simulado en Stripe Checkout TEST desde navegador; ningún cargo LIVE |
 | 10 | VT | Listener a 8777, webhook firmado vinculado y estado `applied` verificado en PostgreSQL |
 | 11 | VT | Retorno inicialmente pendiente; luego `Order.paid`, verificación financiera y derecho único |
@@ -79,8 +81,8 @@ En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 
 | 18 | VT | Ocho respuestas sintéticas, captura y resultado del Check en navegador |
 | 19 | VT | Descarga PDF del informe desde navegador |
 | 20 | PV | Calculadora, captación y descarga Excel desde navegador; Inflación Copilot comprobado como enlace, sin ejecutar la aplicación externa |
-| 21 | NE | Listados Admin configurados como solo lectura; consulta humana desde navegador pendiente de sesión OTP |
-| 22 | NE | Se intentó vista 390 px; la herramienta mantuvo ancho efectivo de 1280 px. Repetir en navegador móvil real |
+| 21 | PV | Sesión OTP y listados de pedidos y verificaciones financieras consultados en Chrome; falta recorrido de todos los listados operativos |
+| 22 | PV | Chrome redujo el viewport a 433 px efectivos, con documento de 416 px sin desbordamiento en la página de retorno; captura visual fallida y 390 px exactos no acreditados. Repetir en móvil real |
 | 23 | VT | Servicios aislados detenidos y reiniciados con `start-local.ps1`; pedido pagado y dos correos persistieron |
 
 ## Hallazgos H-01 a H-11
@@ -94,7 +96,7 @@ En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 
 | H-05 | Reservas concurrentes, stream prolongado permitido hasta una hora, interrupción y vencimiento controlado probados; no se ensayó una transferencia real de una hora |
 | H-06 | Respuesta genérica, límites 3 por correo y 10 por origen/hora, bloqueo concurrente PostgreSQL y rotación de token; pruebas sintéticas |
 | H-07 | Publicación pública separada de disponibilidad comercial; sin archivo/Price TEST no aparece botón de compra; Payment Link legado fuera del recorrido |
-| H-08 | YouTube conservado, tres destacados y enlace a catálogo completo; base aislada sin videos publicados |
+| H-08 | YouTube conservado, tres destacados y enlace a catálogo completo; video nuevo de Admin visible públicamente. Reproducción externa pendiente |
 | H-09 | Script probado desde servicios aislados detenidos, HTTP verificado; detecta listener, no lo administra |
 | H-10 | Referencias 195, 218 y 224 diferenciadas por revisión; inventario nominal no equivale a pruebas eliminadas |
 | H-11 | Código consolidado en commits; el pedido sintético, el usuario OTP importado y el `.env.docker` ignorado se identifican por separado del HEAD |
@@ -107,4 +109,4 @@ En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 
 4. En [Mailpit](http://127.0.0.1:8778/), abrir el correo de entrega, acceder y descargar. Solicitar recuperación desde la página de acceso, abrir el nuevo correo y comprobar que el enlace anterior se rechaza.
 5. Revisar en Admin pedidos, intentos, eventos, verificaciones, derechos, descargas y recuperaciones. Probar también Check PyME, calculadora y recurso gratuito; verificar en móvil real o con un viewport efectivo de 390 px.
 
-La aceptación formal de este recorrido corresponde al promotor. No sustituir el entorno operativo ni fusionar la rama hasta completar las pruebas Admin, móvil y la decisión sobre datos históricos. Los pendientes jurídicos, Stripe LIVE, correo de producción, GCS productivo, dominio y alojamiento son exclusivos de producción.
+La aceptación formal de este recorrido corresponde al promotor. No sustituir el entorno operativo ni fusionar la rama hasta completar la revisión móvil y la decisión sobre datos históricos. Los pendientes jurídicos, Stripe LIVE, correo de producción, GCS productivo, dominio y alojamiento son exclusivos de producción.
