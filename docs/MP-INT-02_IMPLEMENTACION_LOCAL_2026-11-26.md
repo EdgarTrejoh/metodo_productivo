@@ -74,7 +74,7 @@ En el navegador: Checkout TEST auténtico con tarjeta oficial de prueba y 20.00 
 | 13 | VT | Enlace privado abierto y archivo descargado desde navegador |
 | 14 | VT | Recuperación desde formulario; correo nuevo, enlace viejo rechazado, límite conservado |
 | 15 | PV | Contador 3→2 en navegador; expiración y concurrencia probadas con tiempo controlado y PostgreSQL, no por espera real de 14 días |
-| 16 | PV | Cancelación y rechazo cubiertos por pruebas de servicio; falta compra cancelada/rechazada en navegador integrado |
+| 16 | VT | Cancelación desde Checkout y rechazo con tarjeta oficial TEST en navegador; ambos pedidos permanecieron sin confirmar y con cero derechos |
 | 17 | PV | Duplicados de webhook y conciliación en suite; reintento de intención en navegador bloqueó duplicidad; falta repetir una confirmación real de webhook |
 | 18 | VT | Ocho respuestas sintéticas, captura y resultado del Check en navegador |
 | 19 | VT | Descarga PDF del informe desde navegador |
