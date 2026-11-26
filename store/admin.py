@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import path
 
 from .file_versions import register_uploaded_version
+from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .models import DigitalProduct
 
 
@@ -49,7 +50,7 @@ class DigitalProductAdmin(admin.ModelAdmin):
         'stripe_product_id', 'stripe_price_id', 'stripe_test_payment_url',
         'published_at', 'created_at', 'updated_at',
     )
-    actions = ('retire_selected',)
+    actions = ('retire_selected', 'prepare_test_sale')
 
     @admin.display(description='Disponibilidad comercial')
     def commercial_status(self, product):
@@ -90,3 +91,13 @@ class DigitalProductAdmin(admin.ModelAdmin):
         for product in queryset:
             product.status = 'retired'
             product.save()
+
+    @admin.action(description='Preparar venta y precio Stripe TEST', permissions=['change'])
+    def prepare_test_sale(self, request, queryset):
+        for product in queryset:
+            try:
+                sync_test_catalog(product.pk)
+            except CatalogSyncPending as exc:
+                self.message_user(request, f'{product.name}: {exc}', messages.WARNING)
+            else:
+                self.message_user(request, f'{product.name}: precio TEST verificado.', messages.SUCCESS)

@@ -2,6 +2,8 @@ from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -16,6 +18,8 @@ from PIL import Image
 
 from content.models import Article, MediaAsset, PublicationStatus
 from .file_versions import LocalVersionStorage
+from .catalog_sync import sync_test_catalog
+from .checkout_provider import PriceQuote
 from .models import DigitalProduct, ProductFileVersion
 
 
@@ -140,6 +144,38 @@ class StoreTests(TransactionTestCase):
         self.assertNotEqual(first.pk, product.sellable_file_version_id)
         with LocalVersionStorage().open_version(first.object_identifier, first.version_id) as handle:
             self.assertEqual(handle.read(), b'%PDF-first')
+
+    def test_admin_catalog_sync_creates_one_test_product_and_reuses_price(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        storage_setting = override_settings(PRIVATE_PRODUCT_ROOT=Path(folder.name))
+        storage_setting.enable()
+        self.addCleanup(storage_setting.disable)
+        self.verified_admin()
+        values = self.data(stripe_environment='test', status=PublicationStatus.PUBLISHED)
+        values['commercial_file'] = SimpleUploadedFile('venta.pdf', b'%PDF-sale')
+        response = self.client.post(reverse('otpadmin:store_digitalproduct_add'), values)
+        self.assertEqual(response.status_code, 302, response.context)
+        product = DigitalProduct.objects.get(slug='producto-de-prueba')
+        products = SimpleNamespace(
+            create=Mock(return_value={'id': 'prod_TestCatalog1', 'livemode': False}),
+            retrieve=Mock(return_value={'id': 'prod_TestCatalog1', 'livemode': False}),
+        )
+        prices = SimpleNamespace(
+            list=Mock(return_value={'data': []}),
+            create=Mock(return_value={'id': 'price_TestCatalog1', 'livemode': False}),
+        )
+        provider = SimpleNamespace(
+            _account=Mock(), _client=SimpleNamespace(v1=SimpleNamespace(products=products, prices=prices)),
+            _call=lambda method, *args, **kwargs: method(*args, **{k: v for k, v in kwargs.items() if k != 'creation'}),
+            get_price=Mock(return_value=PriceQuote('price_TestCatalog1', 'prod_TestCatalog1', 49900, 'MXN', 'acct_test', 'test')),
+        )
+        first = sync_test_catalog(product.pk, provider=provider)
+        self.assertEqual(first.stripe_price_id, 'price_TestCatalog1')
+        self.assertEqual(first.stripe_environment, 'test')
+        sync_test_catalog(product.pk, provider=provider)
+        self.assertEqual(products.create.call_count, 1)
+        self.assertEqual(prices.create.call_count, 1)
 
     def test_preview_requires_otp_and_model_permission(self):
         product = DigitalProduct.objects.create(**self.data())

@@ -35,6 +35,8 @@ class DigitalProduct(models.Model):
     stripe_environment = models.CharField('entorno Stripe', max_length=4, choices=StripeEnvironment.choices, blank=True)
     stripe_product_id = models.CharField('Stripe Product ID', max_length=100, blank=True)
     stripe_price_id = models.CharField('Stripe Price ID', max_length=100, blank=True)
+    catalog_sync_started_at = models.DateTimeField(null=True, blank=True, editable=False)
+    catalog_sync_name_snapshot = models.CharField(max_length=180, blank=True, editable=False)
     stripe_test_payment_url = models.URLField(
         'Enlace de pago Stripe TEST', max_length=500, blank=True,
         help_text='Solo para el piloto local. Usa un Payment Link HTTPS de buy.stripe.com/test_; no habilita ventas reales ni entrega archivos.',
