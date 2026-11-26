@@ -1,6 +1,8 @@
 """Verificación de versiones privadas antes de preparar una compra."""
 
 import hashlib
+import os
+import uuid
 from pathlib import Path
 
 from django.conf import settings
@@ -103,3 +105,42 @@ def select_sellable_file_version(*, product_id, version_id):
                 product=product, previous_version_id=previous_id, selected_version=version,
             )
         return version
+
+
+def register_uploaded_version(*, product, uploaded_file):
+    """Guarda una carga del Admin en una ruta privada exclusiva y selecciona su versión."""
+    if not product.pk or not product.private_file_key:
+        raise FileVersionMismatch('Guarda primero un producto con clave de archivo privada.')
+    if not uploaded_file or not 0 < uploaded_file.size <= 50 * 1024 * 1024:
+        raise FileVersionMismatch('El archivo debe tener entre 1 byte y 50 MB.')
+    object_identifier = product.private_file_key
+    if not object_identifier.isascii() or not all(c.isalnum() or c in '-_' for c in object_identifier):
+        raise FileVersionMismatch('La clave privada contiene caracteres no permitidos.')
+    root = Path(settings.PRIVATE_PRODUCT_ROOT).resolve()
+    folder = root / object_identifier
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if folder.is_symlink() or not folder.resolve().is_relative_to(root):
+        raise FileVersionMismatch('La ruta privada no es segura.')
+    version_id = uuid.uuid4().hex
+    path = folder / version_id
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as target:
+            for chunk in uploaded_file.chunks():
+                target.write(chunk)
+                digest.update(chunk)
+                size += len(chunk)
+        if size != uploaded_file.size:
+            raise FileVersionMismatch('El tamaño cargado no coincide con el archivo declarado.')
+        with transaction.atomic():
+            version = ProductFileVersion.objects.create(
+                product=product, backend=ProductFileVersion.Backend.LOCAL,
+                object_identifier=object_identifier, version_id=version_id,
+                sha256=digest.hexdigest(), size_bytes=size,
+            )
+            select_sellable_file_version(product_id=product.pk, version_id=version.pk)
+        return version
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise

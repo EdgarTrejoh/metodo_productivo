@@ -1,27 +1,77 @@
 from django.contrib import admin
+from django import forms
+from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
 from django.urls import path
 
+from .file_versions import register_uploaded_version
 from .models import DigitalProduct
 
 
+class DigitalProductAdminForm(forms.ModelForm):
+    commercial_file = forms.FileField(
+        label='Nueva versión del archivo comercial', required=False,
+        help_text='PDF, XLSX o ZIP, máximo 50 MB. Cada carga conserva las versiones anteriores.',
+    )
+
+    class Meta:
+        model = DigitalProduct
+        fields = '__all__'
+
+    def clean_commercial_file(self):
+        uploaded = self.cleaned_data.get('commercial_file')
+        if uploaded:
+            suffix = uploaded.name.rsplit('.', 1)[-1].lower() if '.' in uploaded.name else ''
+            if suffix not in {'pdf', 'xlsx', 'zip'} or not 0 < uploaded.size <= 50 * 1024 * 1024:
+                raise forms.ValidationError('Carga un PDF, XLSX o ZIP de hasta 50 MB.')
+            prefix = uploaded.read(4)
+            uploaded.seek(0)
+            if not (prefix.startswith(b'%PDF') if suffix == 'pdf' else prefix.startswith(b'PK')):
+                raise forms.ValidationError('El contenido no coincide con el formato del archivo.')
+        return uploaded
+
+
 class DigitalProductAdmin(admin.ModelAdmin):
+    form = DigitalProductAdminForm
     change_form_template = 'admin/store/digitalproduct/change_form.html'
-    list_display = ('name', 'version', 'price', 'currency', 'status', 'published_at', 'updated_at')
+    list_display = ('name', 'version', 'price', 'currency', 'status', 'commercial_status', 'published_at', 'updated_at')
     list_filter = ('status', 'currency', 'stripe_environment')
     search_fields = ('name', 'slug', 'summary', 'stripe_product_id')
     prepopulated_fields = {'slug': ('name',)}
     autocomplete_fields = ('image',)
-    readonly_fields = ('created_at', 'updated_at', 'published_at')
+    readonly_fields = ('created_at', 'updated_at', 'published_at', 'sellable_file_version', 'commercial_status')
     fields = (
         'name', 'slug', 'summary', 'description', 'benefits', 'image', 'status',
         'version', 'software_requirements', 'contents', 'delivery_terms',
-        'price', 'currency', 'private_file_key', 'stripe_environment',
+        'price', 'currency', 'private_file_key', 'commercial_file', 'sellable_file_version',
+        'commercial_status', 'stripe_environment',
         'stripe_product_id', 'stripe_price_id', 'stripe_test_payment_url',
         'published_at', 'created_at', 'updated_at',
     )
     actions = ('retire_selected',)
+
+    @admin.display(description='Disponibilidad comercial')
+    def commercial_status(self, product):
+        if not product or not product.pk:
+            return 'Guarda el borrador y carga el archivo.'
+        if product.status != 'published':
+            return 'Borrador o retirado'
+        if not product.sellable_file_version_id:
+            return 'Pendiente de archivo verificado'
+        if not (product.stripe_environment == 'test' and product.stripe_product_id and product.stripe_price_id):
+            return 'Pendiente de precio Stripe TEST'
+        return 'Preparado para Checkout TEST'
+
+    def save_model(self, request, obj, form, change):
+        old_price = DigitalProduct.objects.get(pk=obj.pk).price if change else None
+        if change and old_price != obj.price:
+            obj.stripe_price_id = ''
+        super().save_model(request, obj, form, change)
+        uploaded = form.cleaned_data.get('commercial_file')
+        if uploaded:
+            version = register_uploaded_version(product=obj, uploaded_file=uploaded)
+            self.message_user(request, f'Versión privada {version.pk} verificada y seleccionada.', messages.SUCCESS)
 
     def get_urls(self):
         custom = [path('<path:object_id>/preview/', self.admin_site.admin_view(self.preview), name='store_digitalproduct_preview')]

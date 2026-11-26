@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
@@ -14,7 +15,8 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from PIL import Image
 
 from content.models import Article, MediaAsset, PublicationStatus
-from .models import DigitalProduct
+from .file_versions import LocalVersionStorage
+from .models import DigitalProduct, ProductFileVersion
 
 
 TEST_LINK = 'https://buy.stripe.com/test_AbC123456789'
@@ -112,6 +114,32 @@ class StoreTests(TransactionTestCase):
         self.assertNotContains(self.client.get(reverse('store')), 'Segundo producto sintético')
         self.assertEqual(Client().get(image.public_url).status_code, 404)
         self.assertTrue(DigitalProduct.objects.filter(pk=second_product.pk, status=PublicationStatus.RETIRED).exists())
+
+    def test_admin_upload_selects_immutable_version_and_keeps_prior_bytes(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        storage_setting = override_settings(PRIVATE_PRODUCT_ROOT=Path(folder.name))
+        storage_setting.enable()
+        self.addCleanup(storage_setting.disable)
+        self.verified_admin()
+        values = self.data(stripe_environment='test', status=PublicationStatus.PUBLISHED)
+        values['commercial_file'] = SimpleUploadedFile('primera.pdf', b'%PDF-first')
+        response = self.client.post(reverse('otpadmin:store_digitalproduct_add'), values)
+        self.assertEqual(response.status_code, 302, response.context)
+        product = DigitalProduct.objects.get(slug='producto-de-prueba')
+        first = product.sellable_file_version
+        self.assertIsNotNone(first)
+        self.assertEqual(first.size_bytes, len(b'%PDF-first'))
+        with LocalVersionStorage().open_version(first.object_identifier, first.version_id) as handle:
+            self.assertEqual(handle.read(), b'%PDF-first')
+        values['commercial_file'] = SimpleUploadedFile('segunda.pdf', b'%PDF-second')
+        response = self.client.post(reverse('otpadmin:store_digitalproduct_change', args=[product.pk]), values)
+        self.assertEqual(response.status_code, 302, response.context)
+        product.refresh_from_db()
+        self.assertEqual(ProductFileVersion.objects.filter(product=product).count(), 2)
+        self.assertNotEqual(first.pk, product.sellable_file_version_id)
+        with LocalVersionStorage().open_version(first.object_identifier, first.version_id) as handle:
+            self.assertEqual(handle.read(), b'%PDF-first')
 
     def test_preview_requires_otp_and_model_permission(self):
         product = DigitalProduct.objects.create(**self.data())
