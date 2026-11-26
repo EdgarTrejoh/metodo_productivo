@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Videos publicados · Método Productivo{% endblock %}
+{% block main_class %}interior-main blog-main{% endblock %}
+{% block content %}
+  {% include 'includes/breadcrumb.html' with parent_label='Contenidos' parent_url='blog' current='Videos' %}
+  <header class="blog-intro"><p class="eyebrow">Contenidos</p><h1>Videos publicados</h1><p class="interior-lead">Explora el catálogo completo de videos. YouTube se carga solo cuando eliges reproducir.</p></header>
+  {% if videos %}
+  <div class="video-grid">{% for video in videos %}{% include 'includes/video_card.html' with video=video %}{% endfor %}</div>
+  {% if videos.has_other_pages %}<nav class="pagination" aria-label="Páginas de videos">
+    {% if videos.has_previous %}<a href="?pagina={{ videos.previous_page_number }}">← Anterior</a>{% endif %}
+    <span>Página {{ videos.number }} de {{ videos.paginator.num_pages }}</span>
+    {% if videos.has_next %}<a href="?pagina={{ videos.next_page_number }}">Siguiente →</a>{% endif %}
+  </nav>{% endif %}
+  {% else %}<p class="content-empty">Todavía no hay videos publicados.</p>{% endif %}
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'video_embed.js' %}" defer></script>{% endblock %}

@@ -51,6 +51,7 @@ urlpatterns = [
     path('recursos/mapa-de-caja-pyme/acceso/<str:token>/', lead_views.access, name='lead_magnet_access'),
     path('recursos/flujo-efectivo-13-semanas/', RedirectView.as_view(pattern_name='lead_magnet_resource', permanent=False), name='cash_flow_resource'),
     path('blog/', content_views.index, name='blog'),
+    path('blog/videos/', content_views.video_catalog, name='video_catalog'),
     path('blog/<slug:slug>/', content_views.detail, name='article_detail'),
     path('tienda/', store_views.index, name='store'),
     path('tienda/<slug:slug>/', store_views.detail, name='store_detail'),

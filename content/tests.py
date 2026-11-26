@@ -81,15 +81,15 @@ class EditorialTests(TestCase):
                     'href="https://fluted-oath-477301-c1.web.app" target="_blank" rel="noopener noreferrer" '
                     'aria-label="Explorar Inflación Copilot MX en una aplicación externa, en otra pestaña"', count=1)
                 if 'categoria=' in url:
-                    self.assertContains(response, 'No hay artículos publicados en esta categoría.', count=1)
+                    self.assertContains(response, 'Todavía no hay artículos publicados en esta categoría.', count=1)
                 else:
-                    self.assertContains(response, 'Próximamente encontrarás artículos sobre finanzas, negocios, datos y tecnología', count=1)
+                    self.assertContains(response, 'Todavía no hay artículos publicados.', count=2)
                 self.assertNotContains(response, 'class="article-card"')
                 html = response.content.decode()
                 self.assertLess(html.index('id="articles-title"'), html.index('id="copilot-editorial-title"'))
                 self.assertLess(html.index('id="copilot-editorial-title"'), html.index('id="videos-title"'))
-                self.assertNotIn('Las líneas editoriales', html)
-                self.assertNotIn('class="editorial-area', html)
+                self.assertIn('Las líneas editoriales', html)
+                self.assertIn('class="editorial-area', html)
         self.assertEqual(Article.objects.count(), 0)
 
     def article(self, **overrides):
@@ -113,18 +113,15 @@ class EditorialTests(TestCase):
         values.update(overrides)
         return Video.objects.create(**values)
 
-    def test_empty_index_has_no_static_editorial_cards_or_fake_content(self):
+    def test_empty_index_keeps_editorial_context_without_fake_publications(self):
         response = self.client.get(reverse('blog'))
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'Las líneas editoriales')
-        self.assertNotContains(response, 'class="editorial-area')
-        self.assertContains(response, 'Próximamente encontrarás artículos sobre finanzas, negocios, datos y tecnología', count=1)
-        self.assertContains(response, 'Próximamente, contenido audiovisual para complementar nuestras publicaciones', count=1)
-        self.assertNotContains(response, 'class="content-empty"')
-        self.assertNotContains(response, 'Todavía no hay artículos publicados')
-        self.assertNotContains(response, 'Todavía no hay videos publicados')
-        self.assertNotContains(response, 'Reproducción desde un proveedor externo, al solicitarla.')
-        self.assertNotContains(response, 'Aquí encontrarás artículos y videos cuando estén publicados.')
+        self.assertContains(response, 'Las líneas editoriales')
+        self.assertContains(response, 'class="editorial-area editorial-', count=4)
+        self.assertContains(response, 'Todavía no hay artículos publicados.')
+        self.assertContains(response, 'Todavía no hay videos publicados.')
+        self.assertContains(response, 'Reproducción desde un proveedor externo, al solicitarla.')
+        self.assertContains(response, 'Aquí encontrarás artículos y videos cuando estén publicados.')
         self.assertNotContains(response, 'aria-label="Filtrar artículos por categoría"')
         self.assertNotContains(response, 'Contenido editorial revisado y publicado.')
         self.assertNotContains(response, '<iframe')
@@ -191,7 +188,7 @@ class EditorialTests(TestCase):
         self.assertNotContains(response, '<iframe')
         self.assertContains(response, f'data-video-id="{VIDEO_ID}"')
         self.assertContains(response, 'Reproducción desde un proveedor externo, al solicitarla.', count=1)
-        self.assertNotContains(response, 'Próximamente, contenido audiovisual para complementar nuestras publicaciones')
+        self.assertNotContains(response, 'Todavía no hay videos publicados.')
         self.assertContains(response, '/static/video_embed.js')
         self.assertContains(response, f'https://www.youtube.com/watch?v={VIDEO_ID}')
         article = self.article(status=PublicationStatus.PUBLISHED, featured_video=video)
@@ -201,9 +198,23 @@ class EditorialTests(TestCase):
         video.save()
         empty_response = self.client.get(reverse('blog'))
         self.assertNotContains(empty_response, video.title)
-        self.assertContains(empty_response, 'Próximamente, contenido audiovisual para complementar nuestras publicaciones', count=1)
-        self.assertNotContains(empty_response, 'Reproducción desde un proveedor externo, al solicitarla.')
+        self.assertContains(empty_response, 'Todavía no hay videos publicados.', count=1)
+        self.assertContains(empty_response, 'Reproducción desde un proveedor externo, al solicitarla.')
         self.assertNotContains(self.client.get(reverse('article_detail', args=[article.slug])), video.title)
+
+    def test_video_catalog_shows_all_published_videos_beyond_three_highlights(self):
+        for number in range(5):
+            self.video(title=f'Video publicado {number}', source=f'AbCdEf1{number:04d}',
+                       status=PublicationStatus.PUBLISHED)
+        draft = self.video(title='Video borrador oculto', source='ZyXwVu98765')
+        highlights = self.client.get(reverse('blog'))
+        self.assertContains(highlights, 'Ver todos los videos publicados')
+        self.assertContains(highlights, 'class="video-card"', count=3)
+        catalog = self.client.get(reverse('video_catalog'))
+        self.assertEqual(catalog.status_code, 200)
+        self.assertContains(catalog, 'class="video-card"', count=5)
+        self.assertNotContains(catalog, draft.title)
+        self.assertNotContains(catalog, '<iframe')
 
     def test_youtube_source_validation(self):
         self.assertEqual(youtube_id(VIDEO_ID), VIDEO_ID)

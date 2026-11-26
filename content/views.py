@@ -28,6 +28,11 @@ def index(request):
     })
 
 
+def video_catalog(request):
+    page = Paginator(Video.live(), 12).get_page(request.GET.get('pagina'))
+    return render(request, 'video_catalog.html', {'videos': page})
+
+
 def detail(request, slug):
     article = get_object_or_404(Article.live().select_related('featured_video', 'featured_image'), slug=slug)
     video = article.featured_video
