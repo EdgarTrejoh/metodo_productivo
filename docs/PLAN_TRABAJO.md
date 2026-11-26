@@ -288,3 +288,9 @@ Añadir una fila por avance relevante, bloqueo o aceptación. Usar el ID de la c
 ## Regla común de terminado
 
 Una actividad se marca `[x]` cuando tiene: implementación o decisión aprobada, prueba adecuada al riesgo, evidencia enlazada, documentación operativa actualizada y responsable de operación definido. Para publicar, además debe pasar en staging y no mantener defectos críticos abiertos.
+
+## Actualización MP-INT-02 — 26 de noviembre de 2026
+
+**Candidato técnico aislado; aceptación manual pendiente.** La rama `integracion/cierre-local-2026-11-26` conserva la arquitectura financiera B-02A–B-03E1, integró la operación pública local y ejecutó 224/224 pruebas PostgreSQL. Una compra auténtica de Stripe TEST quedó confirmada por webhook firmado y rol financiero separado; Mailpit, descarga privada, recuperación, Check PyME, PDF, calculadora y recurso Excel se recorrieron en navegador. `start-local.ps1` se probó tras detener los servicios aislados, con persistencia de pedido y mensajes. Véase [reporte de implementación](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md).
+
+Siguen **abiertas** la validación desde Django Admin de altas nuevas de artículo, video y producto, la navegación móvil a 390 px efectivos, cancelación/rechazo real en Checkout, el recorrido externo de Inflación Copilot, y la estrategia definitiva de traslado de datos históricos. El portal operativo en 8767/8768 permanece separado; no se aplicaron allí migraciones integradas. La aceptación del promotor y cualquier fusión a `main` requieren decisión posterior. Las referencias históricas anteriores de B-02/B-03 describen sus fechas respectivas y no el estado del candidato aislado.
