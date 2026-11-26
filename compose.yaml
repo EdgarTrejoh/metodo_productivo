@@ -1,4 +1,13 @@
 services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "127.0.0.1:8778:8025"
+    volumes:
+      - mailpit_data:/data
+
   db:
     image: postgres:16
     environment:
@@ -22,11 +31,15 @@ services:
       PGHOST: db
       PGPORT: "5432"
       PRIVATE_RESOURCE_ROOT: /app/private_resources
+      PRIVATE_PRODUCT_ROOT: /app/private_products
+      DJANGO_EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+      DJANGO_EMAIL_HOST: mailpit
+      DJANGO_EMAIL_PORT: "1025"
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8767:8000"
+      - "127.0.0.1:8777:8000"
     volumes:
       - ./manage.py:/app/manage.py:ro
       - ./config:/app/config:ro
@@ -39,7 +52,12 @@ services:
       - ./templates:/app/templates:ro
       - ./static:/app/static:ro
       - editorial_media:/app/local_media
+      - private_resources:/app/private_resources:ro
+      - private_products:/app/private_products
 
 volumes:
   postgres_data:
   editorial_media:
+  mailpit_data:
+  private_resources:
+  private_products:
