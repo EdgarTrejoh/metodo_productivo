@@ -12,6 +12,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import connection, transaction
+from django.db.models import Q
+from django.db.models.functions import Lower, Trim
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -63,7 +65,7 @@ def ensure_access(entitlement):
     with transaction.atomic():
         access, _ = DeliveryAccess.objects.get_or_create(entitlement=entitlement,
             defaults={'email': entitlement.order.buyer_email.strip().lower()})
-        if access.email != entitlement.order.buyer_email.strip().lower():
+        if access.email.strip().lower() != entitlement.order.buyer_email.strip().lower():
             raise AccessDenied('El correo de entrega cambió; requiere revisión.')
         return access
 
@@ -267,9 +269,10 @@ def send_recovery_notice(batch_id):
         if not items:
             _finish_recovery(batch_id, claim_key, result_code='no_eligible_at_send')
             return False
-        recipient = items[0].access.email
-        if hashlib.sha256(recipient.strip().lower().encode()).hexdigest() != digest or any(
-                item.access.email != recipient or item.access.token_generation != item.generation
+        recipient = items[0].access.email.strip().lower()
+        if hashlib.sha256(recipient.encode()).hexdigest() != digest or any(
+                item.access.email.strip().lower() != recipient
+                or item.access.token_generation != item.generation
                 for item in items):
             _finish_recovery(batch_id, claim_key, result_code='generation_superseded')
             return False
@@ -312,10 +315,18 @@ def send_recovery_notice(batch_id):
 
 def drain_recovery_outbox(*, limit=20):
     """El worker puede reconstruir lotes pendientes tras reiniciar el proceso."""
-    candidates = list(DeliveryRecoveryRequest.objects.filter(accepted=True,
-        delivery_state__in=(DeliveryRecoveryRequest.DeliveryState.PENDING,
-                            DeliveryRecoveryRequest.DeliveryState.SENDING))
-        .order_by('pk').values_list('pk', flat=True)[:limit])
+    now = timezone.now()
+    due = Q(last_attempt_at__isnull=True)
+    for attempts, seconds in ((1, 15), (2, 30), (3, 60), (4, 120)):
+        due |= Q(send_attempts=attempts,
+                 last_attempt_at__lte=now - timedelta(seconds=seconds))
+    due |= Q(send_attempts__gte=5, last_attempt_at__lte=now - timedelta(seconds=240))
+    states = (Q(delivery_state=DeliveryRecoveryRequest.DeliveryState.PENDING)
+        | Q(delivery_state=DeliveryRecoveryRequest.DeliveryState.SENDING,
+            last_attempt_at__lte=now - RECOVERY_CLAIM_LEASE))
+    candidates = list(DeliveryRecoveryRequest.objects.filter(
+        Q(accepted=True) & states & due).order_by('last_attempt_at', 'pk')
+        .values_list('pk', flat=True)[:limit])
     return sum(bool(send_recovery_notice(batch_id)) for batch_id in candidates)
 
 
@@ -341,11 +352,21 @@ def recover_email(email, source):
         if email_count >= 3 or source_count >= 10:
             return False
         now = timezone.now()
+        rights = list(DeliveryEntitlement.objects.select_related('order')
+            .annotate(normalized_email=Lower(Trim('order__buyer_email')))
+            .filter(normalized_email=email, status=DeliveryEntitlement.Status.ACTIVE,
+                expires_at__gt=now, environment='test', order__state=Order.State.PAID)
+            .order_by('pk'))
+        accesses = []
+        for right in rights:
+            try:
+                access = ensure_access(right)
+            except AccessDenied:
+                continue
+            accesses.append(access)
         accesses = list(DeliveryAccess.objects.select_for_update(of=('self',))
-            .select_related('entitlement__order').filter(email=email,
-                entitlement__status=DeliveryEntitlement.Status.ACTIVE,
-                entitlement__expires_at__gt=now, entitlement__environment='test',
-                entitlement__order__state=Order.State.PAID).order_by('pk'))
+            .select_related('entitlement__order').filter(pk__in=[access.pk for access in accesses])
+            .order_by('pk'))
         eligible = [access for access in accesses if _recovery_remaining(access, now) > 0]
         if not eligible:
             return False
@@ -362,5 +383,4 @@ def recover_email(email, source):
         request.accepted = True
         request.delivery_state = request.DeliveryState.PENDING
         request.save(update_fields=['accepted', 'delivery_state'])
-    send_recovery_notice(request.pk)
     return True

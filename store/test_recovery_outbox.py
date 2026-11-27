@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 import psycopg
 from psycopg import sql
+from django.conf import settings
 from django.core import mail
+from django.core.mail import get_connection
 from django.core.management import call_command
 from django.db import connection, connections
 from django.test import Client, SimpleTestCase, TransactionTestCase, override_settings
@@ -22,9 +24,9 @@ from django.utils import timezone
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import start_checkout
 from store.delivery_services import (
-    AccessDenied, DownloadCounts, _recovery_remaining, _token, completed_count,
+    AccessDenied, DownloadCounts, _recovery_remaining, _token, begin_download, completed_count,
     drain_recovery_outbox, download_counts, ensure_access, recover_email,
-    resolve_access, send_delivery_notice, send_recovery_notice,
+    resolve_access, send_delivery_notice, send_recovery_notice, stream_private_version,
 )
 from store.financial_provider import (
     ProviderEvent, ProviderIntent, ProviderLine, ProviderSession,
@@ -40,6 +42,12 @@ from store.test_checkout_sessions import checkout_fixture
 
 
 class RecoveryEligibilityTests(SimpleTestCase):
+    def test_smtp_timeout_is_finite(self):
+        self.assertGreater(settings.EMAIL_TIMEOUT, 0)
+        self.assertLessEqual(settings.EMAIL_TIMEOUT, 30)
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'):
+            self.assertEqual(get_connection().timeout, settings.EMAIL_TIMEOUT)
+
     @patch('store.delivery_services.download_counts',
            return_value=DownloadCounts(completed=0, reserved=0, remaining=3))
     def test_restricted_and_expired_rights_are_ineligible(self, counts):
@@ -98,7 +106,7 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.addCleanup(self.finance.close)
         self.email = 'buyer-bl01c@example.invalid'
 
-    def make_access(self, *, email=None, product=None):
+    def make_access(self, *, email=None, product=None, create_access=True):
         email = email or self.email
         if product is None:
             fixture_root = Path(self.temp.name) / uuid.uuid4().hex
@@ -137,9 +145,9 @@ class RecoveryOutboxTests(TransactionTestCase):
         confirmed = reconcile_simulated_payment(order_id=order.pk, provider=provider,
                                                  finance_connection=self.finance)
         self.assertEqual(confirmed.state, 'applied')
-        access = ensure_access(DeliveryEntitlement.objects.select_related('order').get(
-            pk=confirmed.entitlement_id))
-        return access, product
+        right = DeliveryEntitlement.objects.select_related('order').get(
+            pk=confirmed.entitlement_id)
+        return (ensure_access(right) if create_access else right), product
 
     def complete(self, access, count):
         for _ in range(count):
@@ -160,6 +168,8 @@ class RecoveryOutboxTests(TransactionTestCase):
                     right.file_sha256, right.successful_downloads)
         self.complete(access, 1)
         self.assertTrue(recover_email(self.email, 'source-single'))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(drain_recovery_outbox(), 1)
         access.refresh_from_db()
         right.refresh_from_db()
         batch = self.latest_batch()
@@ -197,6 +207,7 @@ class RecoveryOutboxTests(TransactionTestCase):
                          third.entitlement.order.product_id)
         self.assertNotEqual(first.entitlement.order_id, third.entitlement.order_id)
         self.assertTrue(recover_email(self.email, 'source-multiple'))
+        self.assertEqual(drain_recovery_outbox(), 1)
         batch = self.latest_batch()
         self.assertEqual(batch.items.count(), 3)
         self.assertEqual(len(mail.outbox), 1)
@@ -213,6 +224,7 @@ class RecoveryOutboxTests(TransactionTestCase):
         exhausted, _ = self.make_access(product=product)
         self.complete(exhausted, 3)
         self.assertTrue(recover_email(self.email, 'source-exhausted'))
+        self.assertEqual(drain_recovery_outbox(), 1)
         self.assertEqual(self.latest_batch().items.count(), 1)
         first.refresh_from_db()
         exhausted.refresh_from_db()
@@ -232,6 +244,7 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertFalse(recover_email('absent@example.invalid', 'source-absent'))
         self.assertEqual(len(mail.outbox), 0)
         self.assertTrue(recover_email(self.email, 'source-isolated'))
+        self.assertEqual(drain_recovery_outbox(), 1)
         other.refresh_from_db()
         self.assertEqual(other.token_generation, 1)
         self.assertNotIn(str(other.public_id), mail.outbox[0].body)
@@ -243,6 +256,7 @@ class RecoveryOutboxTests(TransactionTestCase):
             DeliveryDownloadAttempt.objects.create(access=access)
         self.assertEqual(download_counts(access).remaining, 3)
         self.assertTrue(recover_email(self.email, 'source-reserved'))
+        self.assertEqual(drain_recovery_outbox(), 1)
         self.assertIn('Descargas restantes: 3', mail.outbox[0].body)
 
     def test_expired_right_has_no_mail_or_rotation(self):
@@ -267,11 +281,116 @@ class RecoveryOutboxTests(TransactionTestCase):
         second.refresh_from_db()
         self.assertEqual((first.token_generation, second.token_generation), (1, 1))
 
+    def test_more_than_twenty_delayed_or_claimed_batches_do_not_starve_ready(self):
+        now = timezone.now()
+        for index in range(22):
+            DeliveryRecoveryRequest.objects.create(
+                email_sha256=f'{index:064x}', source_sha256='a' * 64,
+                accepted=True, delivery_state=('pending' if index % 2 else 'sending'),
+                send_attempts=2, last_attempt_at=now,
+                last_result_code='smtp_rejected')
+        first, _ = self.make_access()
+        second, _ = self.make_access(email='other-ready@example.invalid')
+        self.assertTrue(recover_email(self.email, 'source-ready-first'))
+        self.assertTrue(recover_email('other-ready@example.invalid', 'source-ready-second'))
+        self.assertEqual(drain_recovery_outbox(limit=1), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(drain_recovery_outbox(limit=1), 1)
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(drain_recovery_outbox(limit=1), 0)
+        self.assertEqual(DeliveryRecoveryRequest.objects.filter(
+            delivery_state='sent').count(), 2)
+        self.assertEqual(DeliveryRecoveryRequest.objects.filter(
+            delivery_state__in=('pending', 'sending')).count(), 22)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.token_generation, second.token_generation), (2, 2))
+
+    def test_granted_right_without_access_is_materialized_for_recovery(self):
+        right, _ = self.make_access(create_access=False)
+        self.assertFalse(DeliveryAccess.objects.filter(entitlement=right).exists())
+        self.assertTrue(recover_email(self.email.upper(), 'source-without-access'))
+        access = DeliveryAccess.objects.get(entitlement=right)
+        self.assertEqual((access.email, access.token_generation,
+                          access.emailed_generation), (self.email, 2, 0))
+        self.assertEqual(self.latest_batch().items.get().access_id, access.pk)
+        self.assertFalse(send_delivery_notice(access))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(drain_recovery_outbox(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(str(right.order.public_id), mail.outbox[0].body)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=right.order).count(), 1)
+
+    def test_worker_initial_notice_races_with_recovery_without_individual_gen_two(self):
+        right, _ = self.make_access(create_access=False)
+        barrier = Barrier(2)
+
+        def initial():
+            try:
+                barrier.wait(timeout=10)
+                return send_delivery_notice(ensure_access(right))
+            finally:
+                connections.close_all()
+
+        def recovery():
+            try:
+                barrier.wait(timeout=10)
+                return recover_email(self.email, 'source-race-initial')
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(initial), pool.submit(recovery)]
+            self.assertTrue(futures[1].result())
+            futures[0].result()
+        access = DeliveryAccess.objects.get(entitlement=right)
+        self.assertEqual(access.token_generation, 2)
+        self.assertEqual(drain_recovery_outbox(), 1)
+        subjects = [message.subject for message in mail.outbox]
+        self.assertEqual(sum('Recuperación' in subject for subject in subjects), 1)
+        self.assertLessEqual(sum('Acceso a tu producto' in subject for subject in subjects), 1)
+        self.assertFalse(send_delivery_notice(access))
+
+    def test_download_and_recovery_race_preserves_quota(self):
+        access, _ = self.make_access()
+        right = access.entitlement
+        original_limit = right.download_limit
+        original_expiry = right.expires_at
+        barrier = Barrier(2)
+
+        def download():
+            try:
+                barrier.wait(timeout=10)
+                version, attempt = begin_download(access)
+                return len(b''.join(stream_private_version(version, attempt)))
+            finally:
+                connections.close_all()
+
+        def recovery():
+            try:
+                barrier.wait(timeout=10)
+                return recover_email(self.email, 'source-race-download')
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(download), pool.submit(recovery)]
+            self.assertGreater(futures[0].result(), 0)
+            self.assertTrue(futures[1].result())
+        access.refresh_from_db()
+        right.refresh_from_db()
+        self.assertEqual((completed_count(access), download_counts(access).remaining), (1, 2))
+        self.assertEqual((right.download_limit, right.expires_at),
+                         (original_limit, original_expiry))
+        self.assertEqual(drain_recovery_outbox(), 1)
+        self.assertIn('Descargas restantes: 2', mail.outbox[0].body)
+
     def test_smtp_uncertain_and_durable_worker_retry(self):
         access, _ = self.make_access()
+        self.assertTrue(recover_email(self.email, 'source-smtp'))
         with patch('store.delivery_services.send_mail',
                    side_effect=smtplib.SMTPServerDisconnected('synthetic')):
-            self.assertTrue(recover_email(self.email, 'source-smtp'))
+            self.assertEqual(drain_recovery_outbox(), 0)
         batch = self.latest_batch()
         self.assertEqual((batch.delivery_state, batch.last_result_code,
                           batch.send_attempts), ('pending', 'smtp_outcome_uncertain', 1))
@@ -290,9 +409,10 @@ class RecoveryOutboxTests(TransactionTestCase):
 
     def test_confirmed_smtp_rejection_is_distinguished(self):
         self.make_access()
+        self.assertTrue(recover_email(self.email, 'source-rejected'))
         with patch('store.delivery_services.send_mail',
                    side_effect=smtplib.SMTPRecipientsRefused({})):
-            self.assertTrue(recover_email(self.email, 'source-rejected'))
+            self.assertEqual(drain_recovery_outbox(), 0)
         batch = self.latest_batch()
         self.assertEqual((batch.delivery_state, batch.last_result_code),
                          ('pending', 'smtp_rejected'))
@@ -300,11 +420,10 @@ class RecoveryOutboxTests(TransactionTestCase):
 
     def test_new_request_supersedes_unsent_generation(self):
         access, _ = self.make_access()
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            self.assertTrue(recover_email(self.email, 'source-first'))
-            first = self.latest_batch()
-            self.assertTrue(recover_email(self.email, 'source-second'))
-            second = self.latest_batch()
+        self.assertTrue(recover_email(self.email, 'source-first'))
+        first = self.latest_batch()
+        self.assertTrue(recover_email(self.email, 'source-second'))
+        second = self.latest_batch()
         first.refresh_from_db()
         self.assertEqual((first.delivery_state, second.delivery_state),
                          ('superseded', 'pending'))
@@ -318,8 +437,7 @@ class RecoveryOutboxTests(TransactionTestCase):
     def test_exhaustion_between_prepare_and_send_omits_link(self):
         first, _ = self.make_access()
         second, _ = self.make_access()
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            self.assertTrue(recover_email(self.email, 'source-later-exhausted'))
+        self.assertTrue(recover_email(self.email, 'source-later-exhausted'))
         batch = self.latest_batch()
         self.complete(second, 3)
         self.assertTrue(send_recovery_notice(batch.pk))
@@ -329,8 +447,7 @@ class RecoveryOutboxTests(TransactionTestCase):
 
     def test_expiry_between_prepare_and_send_omits_link(self):
         access, _ = self.make_access()
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            self.assertTrue(recover_email(self.email, 'source-later-expired'))
+        self.assertTrue(recover_email(self.email, 'source-later-expired'))
         batch = self.latest_batch()
         with patch('store.delivery_services.timezone.now',
                    return_value=access.entitlement.expires_at):
@@ -342,8 +459,7 @@ class RecoveryOutboxTests(TransactionTestCase):
 
     def test_two_workers_claim_one_batch_once(self):
         self.make_access()
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            self.assertTrue(recover_email(self.email, 'source-workers'))
+        self.assertTrue(recover_email(self.email, 'source-workers'))
         batch = self.latest_batch()
         barrier = Barrier(2)
 
@@ -372,9 +488,8 @@ class RecoveryOutboxTests(TransactionTestCase):
             finally:
                 connections.close_all()
 
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                self.assertEqual(list(pool.map(request, range(2))), [True, True])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(request, range(2))), [True, True])
         batches = list(DeliveryRecoveryRequest.objects.order_by('pk'))
         self.assertEqual([batch.delivery_state for batch in batches],
                          ['superseded', 'pending'])
@@ -384,12 +499,13 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertEqual(access.token_generation, 3)
         self.assertEqual(len(mail.outbox), 1)
         self.assertTrue(recover_email(self.email, 'source-third'))
+        self.assertEqual(drain_recovery_outbox(), 1)
         self.assertFalse(recover_email(self.email, 'source-fourth'))
         access.refresh_from_db()
         self.assertEqual(access.token_generation, 4)
         self.assertEqual(DeliveryRecoveryRequest.objects.count(), 4)
 
-    def test_http_post_sends_consolidated_notice_without_enumeration(self):
+    def test_http_post_queues_then_worker_sends_without_enumeration(self):
         first, _ = self.make_access()
         second, _ = self.make_access()
         client = Client(enforce_csrf_checks=True)
@@ -399,7 +515,9 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertContains(get_response, 'name="csrfmiddlewaretoken"')
         self.assertEqual(client.post(url, {'email': self.email}).status_code, 403)
         token = client.cookies['csrftoken'].value
-        known = client.post(url, {'email': self.email}, HTTP_X_CSRFTOKEN=token)
+        with patch('store.delivery_services.send_mail',
+                   side_effect=AssertionError('SMTP no debe ejecutarse en POST')):
+            known = client.post(url, {'email': self.email}, HTTP_X_CSRFTOKEN=token)
         unknown = client.post(url, {'email': 'absent-bl01c@example.invalid'},
                               HTTP_X_CSRFTOKEN=token)
         invalid = client.post(url, {'email': 'invalid-email'}, HTTP_X_CSRFTOKEN=token)
@@ -407,6 +525,10 @@ class RecoveryOutboxTests(TransactionTestCase):
                           invalid.status_code), (200, 200, 200))
         self.assertEqual(known.content, unknown.content)
         self.assertEqual(known.content, invalid.content)
+        self.assertEqual(len(mail.outbox), 0)
+        batch = DeliveryRecoveryRequest.objects.get(accepted=True)
+        self.assertEqual((batch.delivery_state, batch.send_attempts), ('pending', 0))
+        self.assertEqual(drain_recovery_outbox(), 1)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].body.count('Acceso: '), 2)
         self.assertIn(str(first.public_id), mail.outbox[0].body)
@@ -442,8 +564,7 @@ class RecoveryOutboxTests(TransactionTestCase):
 
     def test_0021_reverse_refuses_prepared_batch(self):
         self.make_access()
-        with patch('store.delivery_services.send_recovery_notice', return_value=False):
-            self.assertTrue(recover_email(self.email, 'source-reverse'))
+        self.assertTrue(recover_email(self.email, 'source-reverse'))
         batch = self.latest_batch()
         with self.assertRaisesRegex(RuntimeError, 'no se puede descartar evidencia'):
             call_command('migrate', 'store', '0020', verbosity=0, interactive=False)

@@ -26,7 +26,8 @@ from store.admin import DeliveryEntitlementAdmin
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
-    ensure_access, recover_email, resolve_access, send_delivery_notice, stream_private_version)
+    drain_recovery_outbox, ensure_access, recover_email, resolve_access,
+    send_delivery_notice, stream_private_version)
 from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
 from store.financial_services import _identity_value, reconcile_simulated_payment, reconcile_test_payment
@@ -946,6 +947,8 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(expiring_attempt.state, DeliveryDownloadAttempt.State.INTERRUPTED)
         self.assertEqual(completed_count(access), 1)
         self.assertTrue(recover_email(access.email, '127.0.0.1'))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(drain_recovery_outbox(), 1)
         access.refresh_from_db()
         self.assertEqual(len(mail.outbox), 2)
         with self.assertRaises(AccessDenied):

@@ -78,6 +78,7 @@ CHECK_CONTEXT_TTL_SECONDS = 30 * 60
 EMAIL_BACKEND = os.getenv('DJANGO_EMAIL_BACKEND', 'django.core.mail.backends.locmem.EmailBackend')
 EMAIL_HOST = os.getenv('DJANGO_EMAIL_HOST', 'localhost')
 EMAIL_PORT = int(os.getenv('DJANGO_EMAIL_PORT', '25'))
+EMAIL_TIMEOUT = int(os.getenv('DJANGO_EMAIL_TIMEOUT', '10'))
 DEFAULT_FROM_EMAIL = 'notificaciones@localhost.invalid'
 CONTACT_NOTIFICATION_EMAIL = os.getenv('CONTACT_NOTIFICATION_EMAIL', '').strip()
 PRIVATE_RESOURCE_ROOT = Path(os.getenv('PRIVATE_RESOURCE_ROOT', BASE_DIR / 'private_resources')).resolve()
