@@ -6,7 +6,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 
 | ID | Bloque / prioridad | Clasificación | Descripción y evidencia disponible | Estado |
 | --- | --- | --- | --- | --- |
-| OBS-01 | BL-01 / P0 | Defecto de representación confirmado | Contador heredado 0 frente a tres descargas completadas; M, C | **Implementada; pendiente de aceptación manual** |
+| OBS-01 | BL-01 / P0 | Defecto de representación confirmado | Contador heredado 0 frente a tres descargas completadas; M, C | **Aceptación funcional específica del promotor en 115cc36; sujeta a regresión integral** |
 | OBS-02 | BL-02 / P1 | Riesgo de conciliación pendiente | Pago TEST anterior en revisión por `capture_method`; D | Registrada |
 | OBS-03 | BL-06 / P3 | Aclaración documental | `git diff 5507059..004c1c9`: sólo reporte y plan; D y Git | **Aclarada documentalmente**; 224 pruebas no repetidas |
 | OBS-04 | BL-05 / P2 | Aceptación pendiente | Seis E2E parciales del reporte; D y M para descargas | Registrada |
@@ -17,7 +17,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | Registrada |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | Registrada |
-| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Correo solicitado en ficha y nuevamente en Stripe; M, C | Diagnosticada; requiere decisión |
+| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Correo solicitado en ficha y nuevamente en Stripe; M, C | Decisiones D-BL01-03/04 aprobadas; diseño BL-01B entregado, sin implementación |
 | OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | Registrada |
 | OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | Registrada |
 | OBS-15 | BL-02 / P1 | Mejora de coherencia | URL `estado=pendiente` tras confirmación; M | Registrada |
@@ -27,7 +27,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-19 | BL-03 / P1 | Mejora de comunicación | Correos inicial y de recuperación similares; M | Registrada |
 | OBS-20 | BL-03 / P1 | Mejora de experiencia | Confirmación de solicitud de recuperación; M | Registrada |
 | OBS-21 | BL-03 / P1 | Mejora de experiencia | Explicación del límite agotado; M | Registrada |
-| OBS-22 | BL-01 / P0 | Conducta confirmada; política pendiente | Se reemite enlace con cuota agotada, sin reponerla; M, C | Diagnosticada; requiere decisión |
+| OBS-22 | BL-01 / P0 | Conducta confirmada; política pendiente | Se reemite enlace con cuota agotada, sin reponerla; M, C | Decisiones D-BL01-05/06 aprobadas; BL-01C sin iniciar |
 | OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Registrada |
 | OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Registrada |
 | OBS-25 | BL-02 / P1 | Riesgo pendiente de verificar | Ciclo de pedidos abandonados o inciertos; M | Registrada |
@@ -35,7 +35,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Registrada |
 | OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Registrada |
 | OBS-29 | BL-02 / P1 | Riesgo operativo pendiente | Gestión de excepciones financieras sin autoridad web; M | Registrada |
-| OBS-30 | BL-01 / P0 | Mejora de representación confirmada | `ACTIVE` persistido con cuota agotada; M, C | **Implementada; pendiente de aceptación manual** |
+| OBS-30 | BL-01 / P0 | Mejora de representación confirmada | `ACTIVE` persistido con cuota agotada; M, C | **Aceptación funcional específica del promotor en 115cc36; sujeta a regresión integral** |
 | OBS-31 | BL-04 / P2 | Mejora operativa | Historial administrativo de descargas; M | Registrada |
 | OBS-32 | BL-04 / P2 | Mejora operativa | Historial administrativo de recuperación; M | Registrada |
 | OBS-33 | BL-04 / P2 | Riesgo de clasificación pendiente | `unsupported_event` figura pendiente; M | Registrada |
@@ -82,11 +82,20 @@ Consulta de sólo lectura en la base `mpint02integration`: `Order` 12 = `paid`, 
 
 ## Decisiones necesarias antes de implementar
 
-1. **OBS-12:** confirmar que el correo acreditado por Stripe Checkout será la fuente de identidad de entrega y definir el tratamiento de ausencia o diferencia; esto afecta el contrato vigente de compra y la concesión, aunque el objetivo coincide con B-03B.
-2. **OBS-22:** aprobar que no se envíe un enlace nuevo si no queda cuota y decidir si la recuperación debe elegir un solo producto disponible o contemplar varios derechos del mismo comprador.
-3. **OBS-01/OBS-30:** autorizado en BL-01A; la presentación derivada se implementó en Admin, manteniendo intacto el contador heredado y el estado persistido. Pendiente de aceptación manual.
+1. **OBS-12:** D-BL01-03 y D-BL01-04 aprobadas; el diseño de BL-01B detalla su efecto en B-03D y las decisiones técnicas restantes. Implementación no autorizada todavía.
+2. **OBS-22:** D-BL01-05 y D-BL01-06 aprobadas; se registran para BL-01C, sin diseño ni implementación en esta actividad.
+3. **OBS-01/OBS-30:** autorizado en BL-01A; la presentación derivada se implementó en Admin, manteniendo intacto el contador heredado y el estado persistido. Aceptación funcional específica comunicada por el promotor en `115cc36`; regresión integral pendiente.
 
 La mención operativa de Stripe CLI del 27 de noviembre (`stripe listen --all-snapshot --forward-to http://127.0.0.1:8777/tienda/stripe/webhook/`) queda registrada aquí para una actualización futura del procedimiento; no se cambió el arranque ni el contrato de recepción en esta actividad.
+
+## Decisiones del promotor — BL-01B y BL-01C
+
+- **D-BL01-03 (aprobada):** en nuevas compras, el correo se captura únicamente en Stripe Checkout.
+- **D-BL01-04 (aprobada):** conservar la evidencia del pago y detener la entrega automática si el correo de Checkout es inválido, inconsistente o inexistente.
+- **D-BL01-05 (aprobada; reservada para BL-01C):** no emitir nuevos enlaces para derechos agotados.
+- **D-BL01-06 (aprobada; reservada para BL-01C):** una solicitud de recuperación debe abarcar todos los productos elegibles del comprador y producir un correo con accesos individuales.
+
+La aceptación específica comunicada por el promotor para OBS-01 y OBS-30 corresponde a la versión `115cc365f3fc8492d0509e5d50f87ccd458a8e2b` y no equivale a aceptación integral ni de producción. OBS-12 permanece en diseño; OBS-22 no se interviene todavía.
 
 ## Seguimiento BL-01A — OBS-01 y OBS-30
 
