@@ -14,6 +14,7 @@ from psycopg import sql
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.management import call_command
 from django.db import connection, connections
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -27,10 +28,10 @@ from store.delivery_services import (AccessDenied, _token, begin_download, compl
     ensure_access, recover_email, resolve_access, send_delivery_notice, stream_private_version)
 from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
-from store.financial_services import reconcile_simulated_payment, reconcile_test_payment
+from store.financial_services import ReconciliationResult, reconcile_simulated_payment, reconcile_test_payment
 from store.stripe_test_provider import StripeTestProvider
 from store.test_stripe_test_provider import Page
-from store.models import (DeliveryDownloadAttempt, DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
+from store.models import (CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt, DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
                           PaymentAttempt, PaymentProviderEvent)
 from store.test_checkout_sessions import checkout_fixture
 from store.test_webhook_evidence import CONFIG, event_body, signed
@@ -90,6 +91,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.intent_id = f'pi_test_{uuid.uuid4().hex}'
         now = timezone.now().replace(microsecond=0)
         self.success_time = now - timedelta(seconds=5)
+        self.identity_email = 'fixture@example.invalid'
         self.provider = SimulatedFinancialProvider(account_id='acct_synthetic', environment='test',
             sessions={self.session_id: ProviderSession(self.session_id, 'acct_synthetic', 'test',
                 now - timedelta(minutes=1), 'complete', 'paid', 'payment', self.intent_id,
@@ -109,15 +111,306 @@ class FinancialConfirmationTests(TransactionTestCase):
 
     def reconcile(self, *, provider_event_id=None, finance=None):
         finance = finance or self.role_connection('mp_b03d_test_finance')
-        return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
-            finance_connection=finance, provider_event_id=provider_event_id)
+        try:
+            return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
+                finance_connection=finance, provider_event_id=provider_event_id)
+        except psycopg.Error:
+            ready = FinancialVerification.objects.filter(order=self.order, state='ready').first()
+            if ready is None or CheckoutDeliveryIdentity.objects.filter(verification=ready).exists():
+                raise
+            self._record_identity(finance, ready, email=self.identity_email)
+            entitlement_id = self._confirm_identity(finance, ready)
+            return ReconciliationResult('applied', ready.pk, entitlement_id)
+
+    def _ready_without_identity(self, finance):
+        # BL-01B.2 will record authenticated identity before attempting confirmation.
+        # Here the existing reconciler must fail closed while retaining payment facts.
+        with self.assertRaises(Exception):
+            reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
+                finance_connection=finance)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        return FinancialVerification.objects.get(order=self.order, state='ready')
+
+    def _record_identity(self, finance, verification, result='valid', email='lab@example.invalid'):
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
+                (verification.pk, str(uuid.uuid4()), result, email))
+            return cursor.fetchone()[0]
+
+    def _confirm_identity(self, finance, verification):
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
+            return cursor.fetchone()[0]
+
+    def test_bl01_identity_valid_financial_confirmation_and_replay(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.assertEqual(self.order.buyer_email, '')
+        snapshots = (self.order.amount_minor, self.order.stripe_price_id_snapshot,
+                     self.order.file_revision_snapshot, self.order.file_sha256_snapshot)
+        verification = self._ready_without_identity(finance)
+        identity_id = self._record_identity(finance, verification)
+        identity = CheckoutDeliveryIdentity.objects.get(pk=identity_id)
+        self.assertEqual((identity.verification_id, identity.result, identity.source),
+            (verification.pk, 'valid', 'stripe_session_customer_details'))
+        entitlement_id = self._confirm_identity(finance, verification)
+        self.assertEqual(self._confirm_identity(finance, verification), entitlement_id)
+        self.order.refresh_from_db()
+        verification.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email, verification.state),
+            ('paid', 'lab@example.invalid', 'applied'))
+        self.assertEqual((self.order.amount_minor, self.order.stripe_price_id_snapshot,
+                          self.order.file_revision_snapshot, self.order.file_sha256_snapshot), snapshots)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+        entitlement = DeliveryEntitlement.objects.get(pk=entitlement_id)
+        access = ensure_access(entitlement)
+        self.assertEqual(access.email, self.order.buyer_email)
+        self.assertEqual(ensure_access(entitlement).pk, access.pk)
+        self.assertEqual(DeliveryAccess.objects.filter(entitlement=entitlement).count(), 1)
+        self.assertEqual(DeliveryEntitlementAdmin(DeliveryEntitlement, admin.site).completed_downloads(entitlement), 0)
+
+    def test_bl01_admin_quota_and_availability_after_identity_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        verification = self._ready_without_identity(finance)
+        self._record_identity(finance, verification)
+        entitlement = DeliveryEntitlement.objects.get(
+            pk=self._confirm_identity(finance, verification))
+        access = ensure_access(entitlement)
+        view = DeliveryEntitlementAdmin(DeliveryEntitlement, admin.site)
+        self.assertEqual((view.completed_downloads(entitlement),
+                          view.remaining_downloads(entitlement),
+                          view.operational_availability(entitlement)), (0, 3, 'Disponible'))
+        DeliveryDownloadAttempt.objects.bulk_create([
+            DeliveryDownloadAttempt(access=access, state=DeliveryDownloadAttempt.State.COMPLETED,
+                finished_at=timezone.now()) for _ in range(3)])
+        entitlement = DeliveryEntitlement.objects.get(pk=entitlement.pk)
+        self.assertEqual((view.completed_downloads(entitlement),
+                          view.remaining_downloads(entitlement),
+                          view.operational_availability(entitlement)), (3, 0, 'Agotada'))
+        entitlement.refresh_from_db()
+        self.assertEqual((entitlement.status, entitlement.successful_downloads), ('active', 0))
+
+    def test_bl01_identity_missing_invalid_and_conflicting_block_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        verification = self._ready_without_identity(finance)
+        self._record_identity(finance, verification, 'absent', '')
+        with self.assertRaises(Exception):
+            self._confirm_identity(finance, verification)
+        self._record_identity(finance, verification, 'invalid', '')
+        with self.assertRaises(Exception):
+            self._confirm_identity(finance, verification)
+        self._record_identity(finance, verification, 'valid', 'first@example.invalid')
+        self._record_identity(finance, verification, 'valid', 'second@example.invalid')
+        self.assertTrue(CheckoutDeliveryIdentity.objects.filter(
+            verification=verification, result='conflict').exists())
+        with self.assertRaises(Exception):
+            self._confirm_identity(finance, verification)
+        self.order.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(pk=self.attempt_id)
+        verification.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email,
+                          attempt.state, verification.state),
+                         ('awaiting_payment', '', 'session_open', 'ready'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.assertFalse(DeliveryAccess.objects.exists())
+
+    def test_bl01_paid_identity_incident_is_durable_review_without_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        with finance.cursor() as cursor:
+            cursor.execute("""SELECT public.store_b03d_record(
+              %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+              %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+              (str(uuid.uuid4()), self.order.pk, self.attempt_id, 'acct_synthetic',
+               'test', self.session_id, self.intent_id, 'evt_success', self.success_time,
+               self.order.amount_minor, 'MXN', self.order.stripe_price_id_snapshot,
+               self.order.stripe_product_id_snapshot, 1, 'review', 'identity_invalid'))
+            review_id = cursor.fetchone()[0]
+        review = FinancialVerification.objects.get(pk=review_id)
+        self.assertEqual((review.state, review.reason_code, review.paid_at),
+                         ('review', 'identity_invalid', self.success_time))
+        self._record_identity(finance, ready)
+        with self.assertRaises(Exception):
+            self._confirm_identity(finance, ready)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email),
+                         ('awaiting_payment', ''))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_identity_roles_and_access_immutability(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        web = self.role_connection('mp_b03d_test_web')
+        verification = self._ready_without_identity(finance)
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT
+              has_table_privilege('mp_b03d_test_web',
+                'public.store_checkoutdeliveryidentity', 'INSERT'),
+              has_table_privilege('mp_b03d_test_finance',
+                'public.store_checkoutdeliveryidentity', 'INSERT'),
+              has_function_privilege('mp_b03d_test_web',
+                'public.store_bl01_record_identity(bigint,uuid,text,text)', 'EXECUTE'),
+              has_function_privilege('mp_b03d_test_finance',
+                'public.store_bl01_record_identity(bigint,uuid,text,text)', 'EXECUTE'),
+              (SELECT prosecdef FROM pg_proc WHERE oid=
+                'public.store_bl01_record_identity(bigint,uuid,text,text)'::regprocedure),
+              (SELECT proconfig FROM pg_proc WHERE oid=
+                'public.store_bl01_record_identity(bigint,uuid,text,text)'::regprocedure)""")
+            web_insert, finance_insert, web_execute, finance_execute, definer, config = cursor.fetchone()
+        self.assertEqual((web_insert, finance_insert, web_execute,
+                          finance_execute, definer), (False, False, False, True, True))
+        self.assertIn('search_path=pg_catalog, public, pg_temp', config)
+        with web.cursor() as cursor:
+            with self.assertRaises(Exception):
+                cursor.execute('UPDATE public.store_order SET buyer_email=%s WHERE id=%s',
+                    ('wrong@example.invalid', self.order.pk))
+            with self.assertRaises(Exception):
+                cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
+            with self.assertRaises(Exception):
+                cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
+                    (verification.pk, str(uuid.uuid4()), 'valid', 'wrong@example.invalid'))
+        self._record_identity(finance, verification)
+        entitlement = DeliveryEntitlement.objects.get(pk=self._confirm_identity(finance, verification))
+        access = ensure_access(entitlement)
+        with connection.cursor() as cursor:
+            with self.assertRaises(Exception):
+                cursor.execute('UPDATE public.store_deliveryaccess SET email=%s WHERE id=%s',
+                    ('wrong@example.invalid', access.pk))
+            with self.assertRaises(Exception):
+                cursor.execute('UPDATE public.store_deliveryaccess SET entitlement_id=%s WHERE id=%s',
+                    (entitlement.pk + 1, access.pk))
+            with self.assertRaises(Exception):
+                cursor.execute('DELETE FROM public.store_checkoutdeliveryidentity WHERE verification_id=%s',
+                    (verification.pk,))
+        access.refresh_from_db()
+        self.assertEqual((access.email, access.entitlement_id),
+                         ('lab@example.invalid', entitlement.pk))
+
+    def test_bl01_new_order_cannot_embed_unverified_email(self):
+        new_order = Order.objects.get(pk=self.order.pk)
+        new_order.pk = None
+        new_order._state.adding = True
+        new_order.public_id = uuid.uuid4()
+        new_order.creation_key = uuid.uuid4()
+        new_order.state = Order.State.CREATED
+        new_order.buyer_email = 'unverified@example.invalid'
+        with self.assertRaises(Exception):
+            new_order.save()
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_bl01_identity_late_conflict_preserves_applied_purchase(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        verification = self._ready_without_identity(finance)
+        self._record_identity(finance, verification)
+        entitlement_id = self._confirm_identity(finance, verification)
+        self._record_identity(finance, verification, 'valid', 'other@example.invalid')
+        self.assertTrue(CheckoutDeliveryIdentity.objects.filter(
+            verification=verification, result='conflict').exists())
+        self.assertEqual(self._confirm_identity(finance, verification), entitlement_id)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email),
+                         ('paid', 'lab@example.invalid'))
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl01_identity_grant_failure_rolls_back_entire_confirmation(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        verification = self._ready_without_identity(finance)
+        self._record_identity(finance, verification)
+        with connection.cursor() as cursor:
+            cursor.execute("""CREATE FUNCTION public.test_bl01_abort_grant() RETURNS trigger
+              LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic grant failure'; END $$;
+              CREATE TRIGGER test_bl01_abort_grant BEFORE INSERT ON public.store_deliveryentitlement
+              FOR EACH ROW EXECUTE FUNCTION public.test_bl01_abort_grant();""")
+        try:
+            with self.assertRaises(Exception):
+                self._confirm_identity(finance, verification)
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute('DROP TRIGGER test_bl01_abort_grant ON public.store_deliveryentitlement')
+                cursor.execute('DROP FUNCTION public.test_bl01_abort_grant()')
+        self.order.refresh_from_db()
+        verification.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(pk=self.attempt_id)
+        self.assertEqual((self.order.state, self.order.buyer_email, attempt.state,
+                          verification.state), ('awaiting_payment', '', 'session_open', 'ready'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.assertIsNotNone(self._confirm_identity(finance, verification))
+
+    def test_bl01_identity_concurrent_confirmation_and_conflict(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        verification = self._ready_without_identity(finance)
+        self._record_identity(finance, verification)
+        config = connection.settings_dict
+        gate = Barrier(2)
+
+        def run_confirm():
+            with psycopg.connect(host=config['HOST'], port=config['PORT'], dbname=config['NAME'],
+                user='mp_b03d_test_finance',
+                password=self.role_passwords['mp_b03d_test_finance'], autocommit=True) as worker:
+                gate.wait(timeout=5)
+                try:
+                    return ('confirmed', self._confirm_identity(worker, verification))
+                except Exception:
+                    return ('blocked', None)
+
+        def run_conflict():
+            with psycopg.connect(host=config['HOST'], port=config['PORT'], dbname=config['NAME'],
+                user='mp_b03d_test_finance',
+                password=self.role_passwords['mp_b03d_test_finance'], autocommit=True) as worker:
+                gate.wait(timeout=5)
+                return self._record_identity(worker, verification, 'valid', 'other@example.invalid')
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            confirmation = pool.submit(run_confirm)
+            conflict = pool.submit(run_conflict)
+            result = confirmation.result(timeout=10)
+            conflict.result(timeout=10)
+        self.order.refresh_from_db()
+        if result[0] == 'confirmed':
+            self.assertEqual(self.order.state, 'paid')
+            self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+        else:
+            self.assertEqual(self.order.state, 'awaiting_payment')
+            self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.assertTrue(CheckoutDeliveryIdentity.objects.filter(
+            verification=verification, result='conflict').exists())
+
+    def test_bl01_identity_from_other_financial_verification_cannot_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        first = self._ready_without_identity(finance)
+        second_directory = Path(self.temp.name) / 'second'
+        second_directory.mkdir()
+        with override_settings(PRIVATE_PRODUCT_ROOT=second_directory):
+            _, _, second_order, second_checkout, _ = checkout_fixture(
+                second_directory, f'other-{uuid.uuid4().hex}')
+            second_session = start_checkout(order_id=second_order.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=second_checkout,
+                return_origin='https://example.invalid').session_id
+        now = timezone.now().replace(microsecond=0)
+        second_intent = f'pi_test_{uuid.uuid4().hex}'
+        second_provider = SimulatedFinancialProvider(account_id='acct_synthetic', environment='test',
+            sessions={second_session: ProviderSession(second_session, 'acct_synthetic', 'test',
+                now - timedelta(minutes=1), 'complete', 'paid', 'payment', second_intent,
+                49900, 'MXN', str(second_order.public_id))},
+            intents={second_intent: ProviderIntent(second_intent, 'acct_synthetic', 'test',
+                now - timedelta(minutes=1), 'succeeded', 'automatic', 49900, 49900, 'MXN')},
+            lines={second_session: (ProviderLine('price_synthetic', 'prod_synthetic', 1, 49900, 'MXN'),)},
+            events={'evt_second': ProviderEvent('evt_second', 'acct_synthetic', 'test',
+                'payment_intent.succeeded', second_intent, now - timedelta(seconds=5))})
+        with override_settings(PRIVATE_PRODUCT_ROOT=second_directory):
+            with self.assertRaises(Exception):
+                reconcile_simulated_payment(order_id=second_order.pk, provider=second_provider,
+                    finance_connection=finance)
+        second = FinancialVerification.objects.get(order=second_order, state='ready')
+        self.assertNotEqual((first.order_id, first.attempt_id, first.session_id),
+                            (second.order_id, second.attempt_id, second.session_id))
+        self._record_identity(finance, second)
+        with self.assertRaises(Exception):
+            self._confirm_identity(finance, first)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                        CHECKOUT_RETURN_ORIGIN='http://127.0.0.1:8777')
     def test_browser_delivery_recovery_limit_and_controlled_expiry(self):
-        self.order.refresh_from_db()
-        self.order.buyer_email = 'comprador-sintetico@example.invalid'
-        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        self.identity_email = 'comprador-sintetico@example.invalid'
         result = self.reconcile()
         self.assertEqual(result.state, 'applied')
         entitlement = DeliveryEntitlement.objects.select_related('order').get(pk=result.entitlement_id)
@@ -162,9 +455,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                     resolve_access(access.public_id, _token(access))
 
     def test_entitlement_admin_uses_attempts_for_quota_and_derived_availability(self):
-        self.order.refresh_from_db()
-        self.order.buyer_email = 'admin-entitlement@example.invalid'
-        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        self.identity_email = 'admin-entitlement@example.invalid'
         result = self.reconcile()
         entitlement = DeliveryEntitlement.objects.get(pk=result.entitlement_id)
         access = ensure_access(entitlement)
@@ -238,9 +529,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             state=DeliveryDownloadAttempt.State.COMPLETED).count(), 3)
 
     def test_parallel_download_reservations_respect_limit(self):
-        self.order.refresh_from_db()
-        self.order.buyer_email = 'paralelo@example.invalid'
-        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        self.identity_email = 'paralelo@example.invalid'
         result = self.reconcile()
         access = ensure_access(DeliveryEntitlement.objects.select_related('order').get(
             pk=result.entitlement_id))
@@ -265,9 +554,7 @@ class FinancialConfirmationTests(TransactionTestCase):
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                        CHECKOUT_RETURN_ORIGIN='http://127.0.0.1:8777')
     def test_parallel_recovery_respects_email_limit(self):
-        self.order.refresh_from_db()
-        self.order.buyer_email = 'recuperacion@example.invalid'
-        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        self.identity_email = 'recuperacion@example.invalid'
         result = self.reconcile()
         access = ensure_access(DeliveryEntitlement.objects.select_related('order').get(
             pk=result.entitlement_id))
@@ -317,6 +604,13 @@ class FinancialConfirmationTests(TransactionTestCase):
             data={'object': {'id': self.intent_id}})])
         adapter = StripeTestProvider(client=sdk, account_id='acct_synthetic')
         finance = self.role_connection('mp_b03d_test_finance')
+        with self.assertRaises(psycopg.Error):
+            reconcile_test_payment(order_id=self.order.pk, provider=adapter,
+                finance_connection=finance)
+        ready = FinancialVerification.objects.get(order=self.order, state='ready')
+        # Provider identity extraction belongs to BL-01B.2; the restricted
+        # finance fixture supplies its durable observation for this contract.
+        self._record_identity(finance, ready)
         first = reconcile_test_payment(order_id=self.order.pk, provider=adapter,
             finance_connection=finance)
         second = reconcile_test_payment(order_id=self.order.pk, provider=adapter,
@@ -519,6 +813,8 @@ class FinancialConfirmationTests(TransactionTestCase):
 
     def test_two_finance_connections_grant_only_once(self):
         finance = [self.role_connection('mp_b03d_test_finance') for _ in range(2)]
+        ready = self._ready_without_identity(finance[0])
+        self._record_identity(finance[0], ready)
         barrier = Barrier(2)
 
         def worker(finance_connection):
@@ -535,3 +831,113 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(len({result.entitlement_id for result in results}), 1)
         self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
         self.assertEqual(OrderAuditEvent.objects.filter(order=self.order, action='entitlement_granted').count(), 1)
+
+
+class IdentityMigrationCompatibilityTests(TransactionTestCase):
+    databases = {'default'}
+
+    def test_bl01_historical_paid_order_survives_additive_migration(self):
+        if connection.vendor != 'postgresql':
+            self.skipTest('La migración y las guardas requieren PostgreSQL.')
+        call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
+        try:
+            with tempfile.TemporaryDirectory() as directory, override_settings(
+                    PRIVATE_PRODUCT_ROOT=Path(directory)):
+                _, _, order, checkout_provider, _ = checkout_fixture(
+                    directory, f'historical-{uuid.uuid4().hex}')
+                order.buyer_email = 'historical@example.invalid'
+                order.save(update_fields=['buyer_email', 'updated_at'])
+                session_id = start_checkout(order_id=order.pk, operation_id=uuid.uuid4(),
+                    request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                    return_origin='https://example.invalid').session_id
+                now = timezone.now().replace(microsecond=0)
+                intent_id = f'pi_test_{uuid.uuid4().hex}'
+                provider = SimulatedFinancialProvider(account_id='acct_synthetic', environment='test',
+                    sessions={session_id: ProviderSession(session_id, 'acct_synthetic', 'test',
+                        now - timedelta(minutes=1), 'complete', 'paid', 'payment', intent_id,
+                        49900, 'MXN', str(order.public_id))},
+                    intents={intent_id: ProviderIntent(intent_id, 'acct_synthetic', 'test',
+                        now - timedelta(minutes=1), 'succeeded', 'automatic', 49900, 49900, 'MXN')},
+                    lines={session_id: (ProviderLine('price_synthetic', 'prod_synthetic', 1, 49900, 'MXN'),)},
+                    events={'evt_historical': ProviderEvent('evt_historical', 'acct_synthetic', 'test',
+                        'payment_intent.succeeded', intent_id, now - timedelta(seconds=5))})
+                role_password = uuid.uuid4().hex
+                role = 'mp_bl01_hist_finance'
+                with connection.cursor() as cursor:
+                    cursor.execute("""DO $$ BEGIN
+                      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_bl01_hist_finance') THEN
+                        CREATE ROLE mp_bl01_hist_finance LOGIN;
+                      END IF;
+                    END $$;
+                    GRANT mp_b03d_executor_test TO mp_bl01_hist_finance;""")
+                    cursor.execute(sql.SQL('ALTER ROLE {} LOGIN PASSWORD {}').format(
+                        sql.Identifier(role), sql.Literal(role_password)))
+                config = connection.settings_dict
+                with psycopg.connect(host=config['HOST'], port=config['PORT'], dbname=config['NAME'],
+                    user=role, password=role_password, autocommit=True) as finance:
+                    result = reconcile_simulated_payment(order_id=order.pk, provider=provider,
+                        finance_connection=finance)
+                    self.assertEqual(result.state, 'applied')
+                    entitlement = DeliveryEntitlement.objects.get(pk=result.entitlement_id)
+                    access = ensure_access(entitlement)
+                    baseline = (order.buyer_email, order.amount_minor, order.stripe_price_id_snapshot,
+                        order.file_revision_snapshot, order.file_sha256_snapshot,
+                        entitlement.status, entitlement.paid_at, entitlement.expires_at,
+                        entitlement.download_limit, entitlement.file_sha256, access.email)
+                    pending_directory = Path(directory) / 'pending'
+                    pending_directory.mkdir()
+                    with override_settings(PRIVATE_PRODUCT_ROOT=pending_directory):
+                        _, _, pending_order, pending_checkout, _ = checkout_fixture(
+                            pending_directory, f'pending-{uuid.uuid4().hex}')
+                        pending_order.buyer_email = 'historical-pending@example.invalid'
+                        pending_order.save(update_fields=['buyer_email', 'updated_at'])
+                        pending_session = start_checkout(order_id=pending_order.pk,
+                            operation_id=uuid.uuid4(), request_idempotency_key=uuid.uuid4(),
+                            provider=pending_checkout,
+                            return_origin='https://example.invalid').session_id
+                    pending_attempt = PaymentAttempt.objects.get(order=pending_order)
+                    with finance.cursor() as cursor:
+                        cursor.execute("""SELECT public.store_b03d_record(
+                          %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+                          %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+                          (str(uuid.uuid4()), pending_order.pk, pending_attempt.pk,
+                           'acct_synthetic', 'test', pending_session,
+                           f'pi_test_{uuid.uuid4().hex}', 'evt_pending_historical',
+                           now - timedelta(seconds=5), pending_order.amount_minor, 'MXN',
+                           pending_order.stripe_price_id_snapshot,
+                           pending_order.stripe_product_id_snapshot, 1, 'ready', ''))
+                        pending_verification_id = cursor.fetchone()[0]
+                    call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
+                    order.refresh_from_db()
+                    entitlement.refresh_from_db()
+                    access.refresh_from_db()
+                    self.assertEqual((order.buyer_email, order.amount_minor,
+                        order.stripe_price_id_snapshot, order.file_revision_snapshot,
+                        order.file_sha256_snapshot, entitlement.status, entitlement.paid_at,
+                        entitlement.expires_at, entitlement.download_limit,
+                        entitlement.file_sha256, access.email), baseline)
+                    self.assertFalse(CheckoutDeliveryIdentity.objects.filter(
+                        verification__order=order).exists())
+                    with finance.cursor() as cursor:
+                        cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
+                            (FinancialVerification.objects.get(order=order, state='applied').pk,))
+                        self.assertEqual(cursor.fetchone()[0], entitlement.pk)
+                        with self.assertRaises(Exception):
+                            cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
+                                (pending_verification_id,))
+                        cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
+                            (pending_verification_id, str(uuid.uuid4()), 'valid',
+                             'different@example.invalid'))
+                        with self.assertRaises(Exception):
+                            cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
+                                (pending_verification_id,))
+                    self.assertEqual(Order.objects.get(pk=pending_order.pk).state,
+                                     Order.State.AWAITING_PAYMENT)
+                    self.assertEqual(Order.objects.get(pk=pending_order.pk).buyer_email,
+                                     'historical-pending@example.invalid')
+                    self.assertFalse(DeliveryEntitlement.objects.filter(
+                        order_id=pending_order.pk).exists())
+        finally:
+            # Keep the test database on the current graph for runner teardown.
+            if not CheckoutDeliveryIdentity._meta.db_table in connection.introspection.table_names():
+                call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
