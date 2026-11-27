@@ -7,16 +7,21 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import psycopg
 from psycopg import sql
 from django.contrib import admin
+from django.contrib.auth import get_user_model
 from django.core import mail
 from django.db import connection, connections
-from django.test import TransactionTestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
+from django_otp import DEVICE_ID_SESSION_KEY
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from store.admin import DeliveryEntitlementAdmin
 from store.checkout_services import start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     ensure_access, recover_email, resolve_access, send_delivery_notice, stream_private_version)
@@ -155,6 +160,82 @@ class FinancialConfirmationTests(TransactionTestCase):
             with patch('store.delivery_services.timezone.now', return_value=entitlement.expires_at):
                 with self.assertRaises(AccessDenied):
                     resolve_access(access.public_id, _token(access))
+
+    def test_entitlement_admin_uses_attempts_for_quota_and_derived_availability(self):
+        self.order.refresh_from_db()
+        self.order.buyer_email = 'admin-entitlement@example.invalid'
+        self.order.save(update_fields=['buyer_email', 'updated_at'])
+        result = self.reconcile()
+        entitlement = DeliveryEntitlement.objects.get(pk=result.entitlement_id)
+        access = ensure_access(entitlement)
+        user = get_user_model().objects.create_user(
+            'admin-entitlement-test', password='only-for-test', is_staff=True, is_superuser=True)
+        self.client.force_login(user)
+        device = TOTPDevice.objects.create(user=user, name='test', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        admin_view = DeliveryEntitlementAdmin(DeliveryEntitlement, admin.site)
+        list_url = reverse('otpadmin:store_deliveryentitlement_changelist')
+        detail_url = reverse('otpadmin:store_deliveryentitlement_change', args=[entitlement.pk])
+        request = RequestFactory().get(list_url)
+        request.user = user
+
+        def displayed():
+            records = list(admin_view.get_queryset(request))
+            self.assertEqual(len(records), 1)
+            record = records[0]
+            with self.assertNumQueries(0):
+                values = (admin_view.completed_downloads(record),
+                          admin_view.remaining_downloads(record),
+                          admin_view.operational_availability(record))
+            return values
+
+        self.assertEqual(displayed(), (0, 3, 'Disponible'))
+        DeliveryDownloadAttempt.objects.create(
+            access=access, state=DeliveryDownloadAttempt.State.COMPLETED,
+            finished_at=timezone.now())
+        self.assertEqual(displayed(), (1, 2, 'Disponible'))
+        reservations = [DeliveryDownloadAttempt.objects.create(access=access) for _ in range(2)]
+        self.assertEqual(displayed(), (1, 2, 'No utilizable (reservas activas)'))
+        DeliveryDownloadAttempt.objects.filter(pk__in=[item.pk for item in reservations]).update(
+            state=DeliveryDownloadAttempt.State.INTERRUPTED, finished_at=timezone.now())
+        self.assertEqual(displayed(), (1, 2, 'Disponible'))
+        DeliveryDownloadAttempt.objects.bulk_create([
+            DeliveryDownloadAttempt(access=access, state=DeliveryDownloadAttempt.State.COMPLETED,
+                                    finished_at=timezone.now()) for _ in range(2)])
+        self.assertEqual(displayed(), (3, 0, 'Agotada'))
+        list_response = self.client.get(list_url)
+        detail_response = self.client.get(detail_url)
+        self.assertEqual((list_response.status_code, detail_response.status_code), (200, 200))
+        for response in (list_response, detail_response):
+            self.assertContains(response, 'Estado del derecho')
+            self.assertContains(response, 'Límite original de descargas')
+            self.assertContains(response, 'Descargas completadas')
+            self.assertContains(response, 'Descargas restantes')
+            self.assertContains(response, 'Agotada')
+            self.assertNotContains(response, 'successful_downloads')
+            self.assertNotContains(response, 'Successful downloads')
+        detail_record = detail_response.context['original']
+        self.assertEqual((admin_view.completed_downloads(detail_record),
+                          admin_view.remaining_downloads(detail_record),
+                          admin_view.operational_availability(detail_record)),
+                         (3, 0, 'Agotada'))
+
+        with patch('store.admin.timezone.now', return_value=entitlement.expires_at):
+            self.assertEqual(displayed()[2], 'Vencida')
+        restricted = list(admin_view.get_queryset(request))[0]
+        restricted.status = DeliveryEntitlement.Status.REVOKED
+        self.assertEqual(admin_view.operational_availability(restricted), 'No utilizable')
+        self.assertFalse(admin_view.has_add_permission(request))
+        self.assertFalse(admin_view.has_change_permission(request, entitlement))
+        self.assertFalse(admin_view.has_delete_permission(request, entitlement))
+        self.assertEqual(self.client.post(detail_url, {'status': 'revoked'}).status_code, 403)
+        entitlement.refresh_from_db()
+        self.assertEqual((entitlement.status, entitlement.download_limit,
+                          entitlement.successful_downloads), ('active', 3, 0))
+        self.assertEqual(DeliveryDownloadAttempt.objects.filter(access=access,
+            state=DeliveryDownloadAttempt.State.COMPLETED).count(), 3)
 
     def test_parallel_download_reservations_respect_limit(self):
         self.order.refresh_from_db()

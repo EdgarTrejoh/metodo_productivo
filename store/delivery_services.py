@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
@@ -83,6 +84,33 @@ def completed_count(access):
         state=DeliveryDownloadAttempt.State.COMPLETED).count()
 
 
+ACTIVE_RESERVATION_WINDOW = timedelta(hours=2)
+
+
+def active_reservation_cutoff(now):
+    return now - ACTIVE_RESERVATION_WINDOW
+
+
+@dataclass(frozen=True)
+class DownloadCounts:
+    completed: int
+    reserved: int
+    remaining: int
+
+
+def download_counts(access, *, now=None, completed=None, reserved=None):
+    """A single quota calculation for download authorization and Admin display."""
+    now = now or timezone.now()
+    if completed is None:
+        completed = completed_count(access)
+    if reserved is None:
+        reserved = DeliveryDownloadAttempt.objects.filter(access=access,
+            state=DeliveryDownloadAttempt.State.RESERVED,
+            started_at__gt=active_reservation_cutoff(now)).count()
+    return DownloadCounts(completed, reserved,
+                          max(0, access.entitlement.download_limit - completed))
+
+
 def begin_download(access):
     """Reserva antes de emitir bytes; admite streams de hasta una hora."""
     entitlement = access.entitlement
@@ -104,11 +132,8 @@ def begin_download(access):
         now = timezone.now()
         if entitlement.status != DeliveryEntitlement.Status.ACTIVE or entitlement.expires_at <= now:
             raise AccessDenied('El acceso ya no está vigente.')
-        completed = completed_count(access)
-        reserved = DeliveryDownloadAttempt.objects.filter(access=access,
-            state=DeliveryDownloadAttempt.State.RESERVED,
-            started_at__gt=now - timedelta(hours=2)).count()
-        if completed + reserved >= entitlement.download_limit:
+        counts = download_counts(access, now=now)
+        if counts.completed + counts.reserved >= entitlement.download_limit:
             raise AccessDenied('Se alcanzó el límite de descargas.')
         attempt = DeliveryDownloadAttempt.objects.create(access=access)
     return version, attempt

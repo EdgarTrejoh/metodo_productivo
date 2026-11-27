@@ -1,10 +1,13 @@
 from django.contrib import admin
 from django import forms
 from django.contrib import messages
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
 from django.urls import path
+from django.utils import timezone
 
+from .delivery_services import active_reservation_cutoff, download_counts
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
@@ -150,14 +153,73 @@ class FinancialVerificationAdmin(StoreReadOnlyAdmin):
 
 
 class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
-    list_display = ('order', 'status', 'paid_at', 'expires_at', 'download_limit', 'completed_downloads')
+    list_display = ('order', 'persisted_status', 'operational_availability', 'original_download_limit',
+                    'completed_downloads', 'remaining_downloads', 'paid_at', 'expires_at')
     list_filter = ('status', 'environment', 'expires_at')
     search_fields = ('order__buyer_email', 'order__product_name_snapshot')
+    readonly_fields = ('persisted_status', 'operational_availability',
+                       'original_download_limit', 'completed_downloads', 'remaining_downloads')
+    fields = ('order', 'source_attempt', 'grant_correlation_id', 'environment',
+              'persisted_status', 'operational_availability', 'paid_at', 'expires_at',
+              'original_download_limit', 'completed_downloads', 'remaining_downloads',
+              'file_object_identifier', 'file_version_id', 'file_sha256',
+              'file_size_bytes', 'suspended_at', 'revoked_at',
+              'status_reason_code', 'created_at', 'updated_at')
+
+    def get_queryset(self, request):
+        cutoff = active_reservation_cutoff(timezone.now())
+        return super().get_queryset(request).select_related('order', 'browser_access').annotate(
+            _completed_downloads=Count('browser_access__download_attempts',
+                filter=Q(browser_access__download_attempts__state=DeliveryDownloadAttempt.State.COMPLETED),
+                distinct=True),
+            _active_reservations=Count('browser_access__download_attempts',
+                filter=Q(browser_access__download_attempts__state=DeliveryDownloadAttempt.State.RESERVED,
+                         browser_access__download_attempts__started_at__gt=cutoff),
+                distinct=True),
+        )
+
+    def _usage(self, obj):
+        if not hasattr(obj, '_admin_download_usage'):
+            try:
+                access = obj.browser_access
+            except DeliveryAccess.DoesNotExist:
+                access = None
+            obj._admin_access_present = access is not None
+            obj._admin_download_usage = (download_counts(access, now=timezone.now(),
+                completed=getattr(obj, '_completed_downloads', None),
+                reserved=getattr(obj, '_active_reservations', None)) if access else None)
+        return obj._admin_download_usage
+
+    @admin.display(description='Estado del derecho')
+    def persisted_status(self, obj):
+        return obj.get_status_display()
+
+    @admin.display(description='Límite original de descargas')
+    def original_download_limit(self, obj):
+        return obj.download_limit
 
     @admin.display(description='Descargas completadas')
     def completed_downloads(self, obj):
-        return DeliveryDownloadAttempt.objects.filter(
-            access__entitlement=obj, state=DeliveryDownloadAttempt.State.COMPLETED).count()
+        counts = self._usage(obj)
+        return counts.completed if counts else 0
+
+    @admin.display(description='Descargas restantes')
+    def remaining_downloads(self, obj):
+        counts = self._usage(obj)
+        return counts.remaining if counts else obj.download_limit
+
+    @admin.display(description='Disponibilidad operativa')
+    def operational_availability(self, obj):
+        counts = self._usage(obj)
+        if obj.status != DeliveryEntitlement.Status.ACTIVE or obj.environment != 'test' or obj.order.state != Order.State.PAID or not obj._admin_access_present:
+            return 'No utilizable'
+        if obj.expires_at <= timezone.now():
+            return 'Vencida'
+        if counts.completed >= obj.download_limit:
+            return 'Agotada'
+        if counts.completed + counts.reserved >= obj.download_limit:
+            return 'No utilizable (reservas activas)'
+        return 'Disponible'
 
 
 class DeliveryAccessAdmin(StoreReadOnlyAdmin):

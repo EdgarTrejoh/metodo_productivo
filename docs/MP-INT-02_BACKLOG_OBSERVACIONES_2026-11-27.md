@@ -6,7 +6,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 
 | ID | Bloque / prioridad | Clasificación | Descripción y evidencia disponible | Estado |
 | --- | --- | --- | --- | --- |
-| OBS-01 | BL-01 / P0 | Defecto de representación confirmado | Contador heredado 0 frente a tres descargas completadas; M, C | Diagnosticada; sin corrección |
+| OBS-01 | BL-01 / P0 | Defecto de representación confirmado | Contador heredado 0 frente a tres descargas completadas; M, C | **Implementada; pendiente de aceptación manual** |
 | OBS-02 | BL-02 / P1 | Riesgo de conciliación pendiente | Pago TEST anterior en revisión por `capture_method`; D | Registrada |
 | OBS-03 | BL-06 / P3 | Aclaración documental | `git diff 5507059..004c1c9`: sólo reporte y plan; D y Git | **Aclarada documentalmente**; 224 pruebas no repetidas |
 | OBS-04 | BL-05 / P2 | Aceptación pendiente | Seis E2E parciales del reporte; D y M para descargas | Registrada |
@@ -35,7 +35,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Registrada |
 | OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Registrada |
 | OBS-29 | BL-02 / P1 | Riesgo operativo pendiente | Gestión de excepciones financieras sin autoridad web; M | Registrada |
-| OBS-30 | BL-01 / P0 | Mejora de representación confirmada | `ACTIVE` persistido con cuota agotada; M, C | Diagnosticada; sin corrección |
+| OBS-30 | BL-01 / P0 | Mejora de representación confirmada | `ACTIVE` persistido con cuota agotada; M, C | **Implementada; pendiente de aceptación manual** |
 | OBS-31 | BL-04 / P2 | Mejora operativa | Historial administrativo de descargas; M | Registrada |
 | OBS-32 | BL-04 / P2 | Mejora operativa | Historial administrativo de recuperación; M | Registrada |
 | OBS-33 | BL-04 / P2 | Riesgo de clasificación pendiente | `unsupported_event` figura pendiente; M | Registrada |
@@ -84,6 +84,12 @@ Consulta de sólo lectura en la base `mpint02integration`: `Order` 12 = `paid`, 
 
 1. **OBS-12:** confirmar que el correo acreditado por Stripe Checkout será la fuente de identidad de entrega y definir el tratamiento de ausencia o diferencia; esto afecta el contrato vigente de compra y la concesión, aunque el objetivo coincide con B-03B.
 2. **OBS-22:** aprobar que no se envíe un enlace nuevo si no queda cuota y decidir si la recuperación debe elegir un solo producto disponible o contemplar varios derechos del mismo comprador.
-3. **OBS-01/OBS-30:** aprobar la presentación derivada del saldo y la disponibilidad en Admin, manteniendo intacto el contador heredado y el estado persistido.
+3. **OBS-01/OBS-30:** autorizado en BL-01A; la presentación derivada se implementó en Admin, manteniendo intacto el contador heredado y el estado persistido. Pendiente de aceptación manual.
 
 La mención operativa de Stripe CLI del 27 de noviembre (`stripe listen --all-snapshot --forward-to http://127.0.0.1:8777/tienda/stripe/webhook/`) queda registrada aquí para una actualización futura del procedimiento; no se cambió el arranque ni el contrato de recepción en esta actividad.
+
+## Seguimiento BL-01A — OBS-01 y OBS-30
+
+La lista y el detalle de `DeliveryEntitlement` muestran el límite original, las descargas completadas desde `DeliveryDownloadAttempt.COMPLETED`, las restantes y la disponibilidad derivada. El estado persistido y `successful_downloads` se conservaron; el campo heredado ya no se presenta como contador operativo. Las reservas activas se incluyen para indicar cuándo no puede iniciarse otra descarga. El listado agrega los conteos en una consulta y no hace consultas adicionales por fila para estos indicadores.
+
+Dos pruebas focalizadas PostgreSQL aprobaron: presentación y restricciones de Admin; entrega, recuperación, límite y expiración controlada. `manage.py check` no encontró problemas y `makemigrations --check --dry-run` no detectó cambios de modelo. La consulta de solo lectura del derecho 2 de la orden 12 confirmó `active`, límite 3, completadas 3, restantes 0 y disponibilidad «Agotada», con `successful_downloads=0` conservado. La aceptación manual del promotor sigue pendiente.
