@@ -404,6 +404,22 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(CheckoutDeliveryIdentity.objects.get(verification=ready).email,
                          'buyer+test@example.invalid')
 
+    def test_bl01_rollback_refuses_new_order(self):
+        with self.assertRaisesRegex(RuntimeError, 'new orders exist'):
+            call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
+        self.assertIn(CheckoutDeliveryIdentity._meta.db_table,
+                      connection.introspection.table_names())
+        self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
+
+    def test_bl01_rollback_refuses_identity_evidence(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        self._record_identity(finance, ready, email='rollback@example.invalid')
+        with self.assertRaisesRegex(RuntimeError, 'identity evidence exists'):
+            call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
+        self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+            verification=ready).count(), 1)
+
     def test_bl01_open_checkout_does_not_record_absent_identity(self):
         finance = self.role_connection('mp_b03d_test_finance')
         complete = self.provider.sessions[self.session_id]
@@ -1382,10 +1398,36 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         historical_entitlement_id = cursor.fetchone()[0]
                     entitlement = DeliveryEntitlement.objects.get(pk=historical_entitlement_id)
                     access = ensure_access(entitlement)
-                    baseline = (order.buyer_email, order.amount_minor, order.stripe_price_id_snapshot,
-                        order.file_revision_snapshot, order.file_sha256_snapshot,
-                        entitlement.status, entitlement.paid_at, entitlement.expires_at,
-                        entitlement.download_limit, entitlement.file_sha256, access.email)
+                    order.refresh_from_db()
+                    acquired_version, download_attempt = begin_download(access)
+                    self.assertEqual(b''.join(stream_private_version(
+                        acquired_version, download_attempt)), b'synthetic checkout file')
+                    download_attempt.refresh_from_db()
+                    self.assertEqual(download_attempt.state, 'completed')
+                    historical_verification = FinancialVerification.objects.get(
+                        pk=historical_verification_id)
+                    baseline = (
+                        tuple(getattr(order, name) for name in (
+                            'state', 'buyer_email', 'paid_at', 'amount_minor', 'currency',
+                            'product_name_snapshot', 'product_version_snapshot',
+                            'delivery_terms_snapshot', 'stripe_price_id_snapshot',
+                            'stripe_product_id_snapshot', 'file_key_snapshot',
+                            'file_revision_snapshot', 'file_sha256_snapshot',
+                            'file_size_bytes_snapshot')),
+                        tuple(getattr(historical_verification, name) for name in (
+                            'state', 'source_key', 'paid_at', 'price_id', 'product_id',
+                            'success_event_id')),
+                        tuple(getattr(entitlement, name) for name in (
+                            'status', 'paid_at', 'expires_at', 'download_limit',
+                            'file_object_identifier', 'file_version_id', 'file_sha256',
+                            'file_size_bytes')),
+                        tuple(getattr(access, name) for name in (
+                            'public_id', 'email', 'token_generation', 'emailed_generation')),
+                        tuple(getattr(download_attempt, name) for name in (
+                            'state', 'started_at', 'finished_at')),
+                        list(OrderAuditEvent.objects.filter(order=order).order_by('pk')
+                            .values_list('pk', 'action', 'reason', 'correlation_id')),
+                    )
                     pending_directory = Path(directory) / 'pending'
                     pending_directory.mkdir()
                     with override_settings(PRIVATE_PRODUCT_ROOT=pending_directory):
@@ -1410,15 +1452,62 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                            pending_order.stripe_price_id_snapshot,
                            pending_order.stripe_product_id_snapshot, 1, 'ready', ''))
                         pending_verification_id = cursor.fetchone()[0]
+                    pending_verification = FinancialVerification.objects.get(
+                        pk=pending_verification_id)
+                    pending_order.refresh_from_db()
+                    pending_baseline = (
+                        tuple(getattr(pending_order, name) for name in (
+                            'state', 'buyer_email', 'amount_minor', 'currency',
+                            'stripe_price_id_snapshot', 'stripe_product_id_snapshot',
+                            'file_key_snapshot', 'file_revision_snapshot',
+                            'file_sha256_snapshot', 'file_size_bytes_snapshot')),
+                        tuple(getattr(pending_verification, name) for name in (
+                            'state', 'source_key', 'paid_at', 'price_id', 'product_id')),
+                        list(OrderAuditEvent.objects.filter(order=pending_order).order_by('pk')
+                            .values_list('pk', 'action', 'reason', 'correlation_id')),
+                    )
                     call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
                     order.refresh_from_db()
+                    historical_verification.refresh_from_db()
                     entitlement.refresh_from_db()
                     access.refresh_from_db()
-                    self.assertEqual((order.buyer_email, order.amount_minor,
-                        order.stripe_price_id_snapshot, order.file_revision_snapshot,
-                        order.file_sha256_snapshot, entitlement.status, entitlement.paid_at,
-                        entitlement.expires_at, entitlement.download_limit,
-                        entitlement.file_sha256, access.email), baseline)
+                    download_attempt.refresh_from_db()
+                    self.assertEqual((
+                        tuple(getattr(order, name) for name in (
+                            'state', 'buyer_email', 'paid_at', 'amount_minor', 'currency',
+                            'product_name_snapshot', 'product_version_snapshot',
+                            'delivery_terms_snapshot', 'stripe_price_id_snapshot',
+                            'stripe_product_id_snapshot', 'file_key_snapshot',
+                            'file_revision_snapshot', 'file_sha256_snapshot',
+                            'file_size_bytes_snapshot')),
+                        tuple(getattr(historical_verification, name) for name in (
+                            'state', 'source_key', 'paid_at', 'price_id', 'product_id',
+                            'success_event_id')),
+                        tuple(getattr(entitlement, name) for name in (
+                            'status', 'paid_at', 'expires_at', 'download_limit',
+                            'file_object_identifier', 'file_version_id', 'file_sha256',
+                            'file_size_bytes')),
+                        tuple(getattr(access, name) for name in (
+                            'public_id', 'email', 'token_generation', 'emailed_generation')),
+                        tuple(getattr(download_attempt, name) for name in (
+                            'state', 'started_at', 'finished_at')),
+                        list(OrderAuditEvent.objects.filter(order=order).order_by('pk')
+                            .values_list('pk', 'action', 'reason', 'correlation_id')),
+                    ), baseline)
+                    self.assertEqual(completed_count(access), 1)
+                    pending_order.refresh_from_db()
+                    pending_verification.refresh_from_db()
+                    self.assertEqual((
+                        tuple(getattr(pending_order, name) for name in (
+                            'state', 'buyer_email', 'amount_minor', 'currency',
+                            'stripe_price_id_snapshot', 'stripe_product_id_snapshot',
+                            'file_key_snapshot', 'file_revision_snapshot',
+                            'file_sha256_snapshot', 'file_size_bytes_snapshot')),
+                        tuple(getattr(pending_verification, name) for name in (
+                            'state', 'source_key', 'paid_at', 'price_id', 'product_id')),
+                        list(OrderAuditEvent.objects.filter(order=pending_order).order_by('pk')
+                            .values_list('pk', 'action', 'reason', 'correlation_id')),
+                    ), pending_baseline)
                     self.assertFalse(CheckoutDeliveryIdentity.objects.filter(
                         verification__order=order).exists())
                     provider.sessions[session_id] = replace(provider.sessions[session_id],
