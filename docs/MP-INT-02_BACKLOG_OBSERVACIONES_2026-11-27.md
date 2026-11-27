@@ -17,7 +17,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | Registrada |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | Registrada |
-| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Correo solicitado en ficha y nuevamente en Stripe; M, C | Decisiones D-BL01-03/04 aprobadas; diseño BL-01B entregado, sin implementación |
+| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Correo solicitado en ficha y nuevamente en Stripe; M, C | **Implementación parcial BL-01B.1 en laboratorio**; integración pública y aceptación pendientes |
 | OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | Registrada |
 | OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | Registrada |
 | OBS-15 | BL-02 / P1 | Mejora de coherencia | URL `estado=pendiente` tras confirmación; M | Registrada |
@@ -94,8 +94,16 @@ La mención operativa de Stripe CLI del 27 de noviembre (`stripe listen --all-sn
 - **D-BL01-04 (aprobada):** conservar la evidencia del pago y detener la entrega automática si el correo de Checkout es inválido, inconsistente o inexistente.
 - **D-BL01-05 (aprobada; reservada para BL-01C):** no emitir nuevos enlaces para derechos agotados.
 - **D-BL01-06 (aprobada; reservada para BL-01C):** una solicitud de recuperación debe abarcar todos los productos elegibles del comprador y producir un correo con accesos individuales.
+- **D-BL01-07 (aprobada):** evidencia de identidad independiente de `FinancialVerification` y confirmación atómica B-03D.
+- **D-BL01-08 (aprobada):** proteger la identidad de entrega en `Order` y `DeliveryAccess`, además de la evidencia.
+- **D-BL01-09 (aprobada):** pagos con incidencia permanecen en revisión, sin nueva concesión ni nuevo cobro para la misma intención.
+- **D-BL01-10 (aprobada):** desarrollar y probar la migración sólo en un laboratorio aislado; no aplicarla a la base integrada operativa.
+- **D-BL01-11 (aprobada):** diferir la resolución administrativa auditada de contradicciones a BL-02; sin liberación arbitraria.
+- **D-BL01-12 (aprobada):** minimizar datos personales y accesos; la política definitiva de retención es condición previa a producción.
 
-La aceptación específica comunicada por el promotor para OBS-01 y OBS-30 corresponde a la versión `115cc365f3fc8492d0509e5d50f87ccd458a8e2b` y no equivale a aceptación integral ni de producción. OBS-12 permanece en diseño; OBS-22 no se interviene todavía.
+La aceptación específica comunicada por el promotor para OBS-01 y OBS-30 corresponde a la versión `115cc365f3fc8492d0509e5d50f87ccd458a8e2b` y no equivale a aceptación integral ni de producción. OBS-12 permanece en implementación parcial; OBS-22 no se interviene todavía.
+
+BL-01B.1 implementa únicamente persistencia, migración y guardas en `codex/bl01b1-identity-evidence`, proyecto Docker `mpbl01b1lab`. OBS-12 queda parcial: la ficha, el adaptador Stripe TEST y el conciliador operativo todavía no incorporan la nueva identidad. BL-01C continúa sin iniciar.
 
 ## Seguimiento BL-01A — OBS-01 y OBS-30
 
