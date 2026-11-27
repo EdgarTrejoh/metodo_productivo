@@ -67,6 +67,7 @@ CREATE FUNCTION public.store_bl01_record_identity(
 SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE v_order_id bigint;
         v_attempt_id bigint;
+        v_order public.store_order%ROWTYPE;
         v_verification public.store_financialverification%ROWTYPE;
         v_existing public.store_checkoutdeliveryidentity%ROWTYPE;
         v_email text;
@@ -81,7 +82,7 @@ BEGIN
     FROM public.store_financialverification WHERE id=p_verification;
   IF v_order_id IS NULL THEN RAISE EXCEPTION 'BL-01B: unknown verification'; END IF;
   -- Same acquisition order as B-03D confirmation; no provider call under locks.
-  PERFORM 1 FROM public.store_order WHERE id=v_order_id FOR UPDATE;
+  SELECT * INTO v_order FROM public.store_order WHERE id=v_order_id FOR UPDATE;
   PERFORM 1 FROM public.store_paymentattempt WHERE id=v_attempt_id FOR UPDATE;
   PERFORM 1 FROM public.store_checkoutrequest WHERE attempt_id=v_attempt_id FOR UPDATE;
   SELECT * INTO v_verification FROM public.store_financialverification
@@ -94,7 +95,11 @@ BEGIN
   v_email := lower(btrim(coalesce(p_email,'')));
   IF p_result IN ('absent','invalid') THEN
     IF v_email<>'' THEN RAISE EXCEPTION 'BL-01B: invalid values cannot be stored'; END IF;
-  ELSIF length(v_email)>254 OR v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$' THEN
+  ELSIF length(v_email)>254
+     OR v_email !~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9.-]+[.][a-z0-9-]{2,63}$'
+     OR position('..' in v_email)>0
+     OR split_part(v_email,'@',1) ~ '(^[.]|[.]$)'
+     OR split_part(v_email,'@',2) ~ '(^-|-$|[.]-|-[.])' THEN
     RAISE EXCEPTION 'BL-01B: invalid normalized email';
   END IF;
   SELECT * INTO v_existing FROM public.store_checkoutdeliveryidentity
@@ -109,7 +114,10 @@ BEGIN
     RETURN v_existing.id;
   END IF;
   v_result := p_result;
-  IF p_result='valid' AND EXISTS (
+  IF p_result='valid' AND (
+    (v_order.state='paid' AND
+      (v_order.buyer_email='' OR lower(btrim(v_order.buyer_email))<>v_email))
+    OR EXISTS (
     SELECT 1 FROM public.store_checkoutdeliveryidentity i
     JOIN public.store_financialverification related ON related.id=i.verification_id
     WHERE related.order_id=v_verification.order_id
@@ -119,6 +127,7 @@ BEGIN
       AND related.session_id=v_verification.session_id
       AND related.payment_intent_id=v_verification.payment_intent_id
       AND (i.result<>'valid' OR i.email<>v_email)
+    )
   ) THEN
     v_result := 'conflict';
   END IF;
@@ -140,12 +149,34 @@ CREATE FUNCTION public.store_bl01_identity_result(p_key uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE v_result text;
+        v_email text;
+        v_verification_id bigint;
+        v_verification public.store_financialverification%ROWTYPE;
 BEGIN
   IF NOT pg_has_role(session_user, 'mp_b03d_executor_test', 'member') THEN
     RAISE EXCEPTION 'BL-01B: unauthorized identity result';
   END IF;
-  SELECT i.result INTO v_result FROM public.store_checkoutdeliveryidentity i
+  SELECT i.result, i.email, i.verification_id
+    INTO v_result, v_email, v_verification_id
+    FROM public.store_checkoutdeliveryidentity i
     WHERE i.observation_key=p_key;
+  SELECT * INTO v_verification FROM public.store_financialverification
+    WHERE id=v_verification_id;
+  IF v_verification.id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.store_checkoutdeliveryidentity other
+    JOIN public.store_financialverification related
+      ON related.id=other.verification_id
+    WHERE related.order_id=v_verification.order_id
+      AND related.attempt_id=v_verification.attempt_id
+      AND related.provider_account_id=v_verification.provider_account_id
+      AND related.environment=v_verification.environment
+      AND related.session_id=v_verification.session_id
+      AND related.payment_intent_id=v_verification.payment_intent_id
+      AND other.observation_key<>p_key
+      AND (other.result<>'valid' OR other.email<>v_email)
+  ) THEN
+    RETURN 'conflict';
+  END IF;
   RETURN v_result;
 END $$;
 """

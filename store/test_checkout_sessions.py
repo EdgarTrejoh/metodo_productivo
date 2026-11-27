@@ -1,8 +1,10 @@
 import hashlib
 import tempfile
 import uuid
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from django.db import DatabaseError, IntegrityError, connection, connections, transaction
@@ -189,10 +191,29 @@ class CheckoutPublicIntentTests(TestCase):
             self.assertEqual(browser.post(other_url, {'intent': intent['creation_key'],
                 'csrfmiddlewaretoken': csrf}).status_code, 409)
             self.assertEqual(browser.post(reverse('store_restart_checkout', args=[product.slug]),
-                {'csrfmiddlewaretoken': csrf}).status_code, 302)
-            browser.get(detail_url)
-            new_intent = browser.session[f'checkout_intent_{product.pk}']
-            self.assertNotEqual(new_intent['creation_key'], intent['creation_key'])
+                {'csrfmiddlewaretoken': csrf}).status_code, 409)
+            self.assertEqual(browser.session[f'checkout_intent_{product.pk}'], intent)
+
+    def test_uncertain_session_cannot_restart_intention(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(
+                PRIVATE_PRODUCT_ROOT=Path(root)):
+            product, _, _, provider, _ = checkout_fixture(root, 'uncertain-intent')
+            browser = Client(enforce_csrf_checks=True)
+            browser.get(reverse('store_detail', args=[product.slug]))
+            intent = browser.session[f'checkout_intent_{product.pk}']
+            csrf = browser.cookies['csrftoken'].value
+            provider.lost_response_once = True
+            with patch('store.views.StripeTestProvider.from_environment', return_value=provider):
+                response = browser.post(reverse('store_checkout', args=[product.slug]),
+                    {'intent': intent['creation_key'], 'csrfmiddlewaretoken': csrf})
+            self.assertEqual(response.status_code, 409)
+            order = Order.objects.get(creation_key=intent['creation_key'])
+            self.assertEqual(CheckoutRequest.objects.get(attempt__order=order).state,
+                             CheckoutRequest.State.UNCERTAIN)
+            restart = browser.post(reverse('store_restart_checkout', args=[product.slug]),
+                {'csrfmiddlewaretoken': csrf})
+            self.assertEqual(restart.status_code, 409)
+            self.assertEqual(browser.session[f'checkout_intent_{product.pk}'], intent)
 
     def test_missing_intent_cannot_create_order(self):
         with tempfile.TemporaryDirectory() as root, override_settings(
@@ -206,6 +227,46 @@ class CheckoutPublicIntentTests(TestCase):
 
 
 class CheckoutConcurrencyTests(TransactionTestCase):
+    @override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True,
+                       CHECKOUT_RETURN_ORIGIN='https://example.invalid')
+    def test_two_http_posts_same_session_csrf_and_intention_share_checkout(self):
+        if connection.vendor != 'postgresql':
+            self.skipTest('La concurrencia requiere PostgreSQL.')
+        with tempfile.TemporaryDirectory() as root, override_settings(
+                PRIVATE_PRODUCT_ROOT=Path(root)):
+            product, _, _, provider, _ = checkout_fixture(root, 'http-concurrent')
+            browser = Client(enforce_csrf_checks=True)
+            browser.get(reverse('store_detail', args=[product.slug]))
+            intent = browser.session[f'checkout_intent_{product.pk}']
+            cookies = deepcopy(browser.cookies)
+            checkout_url = reverse('store_checkout', args=[product.slug])
+            csrf = browser.cookies['csrftoken'].value
+            gate = Barrier(2)
+
+            def post(_):
+                worker = Client(enforce_csrf_checks=True)
+                worker.cookies.update(cookies)
+                gate.wait(timeout=5)
+                try:
+                    return worker.post(checkout_url, {'intent': intent['creation_key'],
+                        'csrfmiddlewaretoken': csrf}).status_code
+                finally:
+                    connections.close_all()
+
+            with patch('store.views.StripeTestProvider.from_environment', return_value=provider):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    statuses = list(pool.map(post, range(2)))
+                retry = browser.post(checkout_url, {'intent': intent['creation_key'],
+                    'csrfmiddlewaretoken': csrf})
+            self.assertIn(302, statuses)
+            self.assertTrue(all(code in (302, 409) for code in statuses))
+            self.assertEqual(retry.status_code, 302)
+            order = Order.objects.get(creation_key=intent['creation_key'])
+            self.assertEqual(Order.objects.filter(creation_key=intent['creation_key']).count(), 1)
+            self.assertEqual(PaymentAttempt.objects.filter(order=order).count(), 1)
+            self.assertEqual(CheckoutRequest.objects.filter(attempt__order=order).count(), 1)
+            self.assertEqual(provider.create_calls, 1)
+
     def test_same_intention_concurrent_posts_share_order_attempt_and_session(self):
         if connection.vendor != 'postgresql':
             self.skipTest('La concurrencia requiere PostgreSQL.')

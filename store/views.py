@@ -2,6 +2,7 @@ import os
 import uuid
 
 from django.conf import settings
+from django.db import transaction
 from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import csrf_exempt
@@ -14,7 +15,8 @@ from store.order_services import InvalidOrderOperation, OrderConflict, create_or
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
-from .models import DigitalProduct, FinancialVerification, Order
+from .models import (CheckoutRequest, DeliveryEntitlement, DigitalProduct,
+                     FinancialVerification, Order, PaymentAttempt)
 
 
 def _ready(product):
@@ -77,13 +79,29 @@ def restart_checkout(request, slug):
     if request.method != 'POST':
         return HttpResponse(status=405)
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
-    intention = request.session.get(f'checkout_intent_{product.pk}')
+    session_key = f'checkout_intent_{product.pk}'
+    intention = request.session.get(session_key)
     if isinstance(intention, dict) and intention.get('creation_key'):
-        order = Order.objects.filter(creation_key=intention.get('creation_key')).first()
-        if order and FinancialVerification.objects.filter(order=order, paid_at__isnull=False).exists():
-            return render(request, 'store/checkout_error.html',
-                          {'message': 'Esta compra ya registra un pago en revisión. Consulta su estado antes de iniciar otra.'}, status=409)
-    request.session.pop(f'checkout_intent_{product.pk}', None)
+        with transaction.atomic():
+            order = Order.objects.select_for_update().filter(
+                creation_key=intention['creation_key'], product=product).first()
+            if order is None:
+                return redirect('store_detail', slug=slug)
+            paid_and_granted = (order.state == Order.State.PAID
+                and FinancialVerification.objects.filter(order=order, state='applied').exists()
+                and DeliveryEntitlement.objects.filter(order=order).exists())
+            safely_closed = (order.state == Order.State.CLOSED_UNPAID
+                and not FinancialVerification.objects.filter(order=order,
+                    paid_at__isnull=False).exists()
+                and not PaymentAttempt.objects.filter(order=order,
+                    state__in=PaymentAttempt.ACTIVE_STATES).exists()
+                and not CheckoutRequest.objects.filter(attempt__order=order,
+                    state=CheckoutRequest.State.UNCERTAIN).exists())
+            if not (paid_and_granted or safely_closed):
+                return render(request, 'store/checkout_error.html',
+                    {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},
+                    status=409)
+    request.session.pop(session_key, None)
     return redirect('store_detail', slug=slug)
 
 

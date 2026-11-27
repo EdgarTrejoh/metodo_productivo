@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import timedelta, timezone as dt_timezone
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import connection, models
 from django.utils import timezone
 
@@ -39,7 +41,19 @@ def _identity_value(email):
     if not isinstance(email, str):
         return 'invalid', ''
     normalized = email.strip().lower()
-    if (len(normalized) > 254 or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', normalized)):
+    if not normalized:
+        return 'absent', ''
+    if (len(normalized) > 254 or '..' in normalized
+            or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9-]{2,63}", normalized)):
+        return 'invalid', ''
+    local, domain = normalized.split('@')
+    if (local.startswith('.') or local.endswith('.')
+            or any(not label or label.startswith('-') or label.endswith('-')
+                   for label in domain.split('.'))):
+        return 'invalid', ''
+    try:
+        validate_email(normalized)
+    except ValidationError:
         return 'invalid', ''
     return 'valid', normalized
 
@@ -71,7 +85,7 @@ def _provider_facts(order, attempt, request, provider):
             or session.account_id != attempt.provider_account_id
             or session.environment != order.environment
             or session.client_reference_id != str(order.public_id)
-            or session.mode != 'payment' or session.status != 'complete'
+            or session.mode != 'payment'
             or session.amount_total != order.amount_minor
             or session.currency.upper() != 'MXN'
             or session.amount_discount != 0 or session.amount_tax != 0
@@ -89,6 +103,10 @@ def _provider_facts(order, attempt, request, provider):
         raise FinancialConflict('provider_purchase_mismatch')
     if (session.payment_status == 'paid') != (intent.status == 'succeeded'):
         raise FinancialConflict('payment_status_mismatch')
+    if session.status == 'open' and session.payment_status != 'paid':
+        return session, intent, lines[0], None, 'payment_pending'
+    if session.status != 'complete':
+        raise FinancialConflict('provider_purchase_mismatch')
     if session.payment_status != 'paid' or intent.status != 'succeeded':
         return session, intent, lines[0], None, 'payment_pending'
     if (intent.capture_method != 'automatic'
@@ -315,9 +333,14 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                 raise
             applied = FinancialVerification.objects.filter(source_key=source_key, state='applied').first()
             if applied and applied.order_id == order.pk and applied.attempt_id == attempt.pk:
+                if not _same_ready_facts(applied, order, attempt, session, intent, success_event):
+                    raise FinancialConflict('applied_verification_mismatch')
+                observed = _record_identity(finance_connection, applied.pk,
+                                            session.customer_email)
                 entitlement = DeliveryEntitlement.objects.get(order_id=order.pk,
                     source_attempt_id=attempt.pk, grant_correlation_id=source_key)
-                return ReconciliationResult('applied', applied.pk, entitlement.pk)
+                return ReconciliationResult('applied', applied.pk, entitlement.pk,
+                    'identity_conflict' if observed == 'conflict' else '')
             concurrent_ready = (FinancialVerification.objects.filter(order=order,
                 state='ready').first() if state == 'ready' else None)
             if concurrent_ready and _same_ready_facts(concurrent_ready, order, attempt,
@@ -335,8 +358,10 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         'invalid': 'identity_invalid',
         'conflict': 'identity_conflict',
     }.get(identity_result, '')
-    if not identity_reason and order.buyer_email and order.buyer_email != _identity_value(session.customer_email)[1]:
-        identity_reason = 'identity_mismatch'
+    if not identity_reason and order.buyer_email:
+        historical_result, historical_email = _identity_value(order.buyer_email)
+        if historical_result != 'valid' or historical_email != _identity_value(session.customer_email)[1]:
+            identity_reason = 'identity_mismatch'
     if identity_reason and success_event is not None:
         return _record_identity_review(order, attempt, request, finance_connection,
             session, intent, line, success_event, identity_reason)
@@ -349,6 +374,21 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification_id,))
             entitlement_id = cursor.fetchone()[0]
         finance_connection.commit()
+    except psycopg.errors.RaiseException as exc:
+        finance_connection.rollback()
+        if 'B-03D: confirmation requires reconciliation' not in str(exc):
+            raise
+        latest_identity = _record_identity(finance_connection, verification_id,
+                                           session.customer_email)
+        if latest_identity != 'conflict':
+            raise
+        applied = FinancialVerification.objects.filter(order=order, state='applied').first()
+        if applied:
+            entitlement = DeliveryEntitlement.objects.get(order=order)
+            return ReconciliationResult('applied', applied.pk, entitlement.pk,
+                                        'identity_conflict')
+        return _record_identity_review(order, attempt, request, finance_connection,
+            session, intent, line, success_event, 'identity_conflict')
     except Exception:
         finance_connection.rollback()
         raise
