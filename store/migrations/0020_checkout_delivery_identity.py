@@ -111,7 +111,13 @@ BEGIN
   v_result := p_result;
   IF p_result='valid' AND EXISTS (
     SELECT 1 FROM public.store_checkoutdeliveryidentity i
-    WHERE i.verification_id=p_verification
+    JOIN public.store_financialverification related ON related.id=i.verification_id
+    WHERE related.order_id=v_verification.order_id
+      AND related.attempt_id=v_verification.attempt_id
+      AND related.provider_account_id=v_verification.provider_account_id
+      AND related.environment=v_verification.environment
+      AND related.session_id=v_verification.session_id
+      AND related.payment_intent_id=v_verification.payment_intent_id
       AND (i.result<>'valid' OR i.email<>v_email)
   ) THEN
     v_result := 'conflict';
@@ -129,6 +135,21 @@ BEGIN
 END $$;
 """
 
+IDENTITY_RESULT = """
+CREATE FUNCTION public.store_bl01_identity_result(p_key uuid) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v_result text;
+BEGIN
+  IF NOT pg_has_role(session_user, 'mp_b03d_executor_test', 'member') THEN
+    RAISE EXCEPTION 'BL-01B: unauthorized identity result';
+  END IF;
+  SELECT i.result INTO v_result FROM public.store_checkoutdeliveryidentity i
+    WHERE i.observation_key=p_key;
+  RETURN v_result;
+END $$;
+"""
+
 ORDER_IDENTITY_GUARD = """    IF NEW.buyer_email IS DISTINCT FROM OLD.buyer_email AND NOT (
       current_user = 'mp_b03d_owner'
       AND pg_has_role(session_user, 'mp_b03d_executor_test', 'member')
@@ -141,7 +162,14 @@ ORDER_IDENTITY_GUARD = """    IF NEW.buyer_email IS DISTINCT FROM OLD.buyer_emai
           AND i.result='valid' AND i.email=NEW.buyer_email
           AND NOT EXISTS (
             SELECT 1 FROM public.store_checkoutdeliveryidentity other
-            WHERE other.verification_id=f.id
+            JOIN public.store_financialverification related
+              ON related.id=other.verification_id
+            WHERE related.order_id=f.order_id
+              AND related.attempt_id=f.attempt_id
+              AND related.provider_account_id=f.provider_account_id
+              AND related.environment=f.environment
+              AND related.session_id=f.session_id
+              AND related.payment_intent_id=f.payment_intent_id
               AND (other.result<>'valid' OR other.email<>i.email))
       )
     ) THEN
@@ -156,7 +184,14 @@ CONFIRM_IDENTITY_GUARD = """     OR NOT EXISTS (
          AND (v_order.buyer_email='' OR lower(btrim(v_order.buyer_email))=i.email)
          AND NOT EXISTS (
            SELECT 1 FROM public.store_checkoutdeliveryidentity other
-           WHERE other.verification_id=v_check.id
+           JOIN public.store_financialverification related
+             ON related.id=other.verification_id
+           WHERE related.order_id=v_check.order_id
+             AND related.attempt_id=v_check.attempt_id
+             AND related.provider_account_id=v_check.provider_account_id
+             AND related.environment=v_check.environment
+             AND related.session_id=v_check.session_id
+             AND related.payment_intent_id=v_check.payment_intent_id
              AND (other.result<>'valid' OR other.email<>i.email))
      )
      OR EXISTS (
@@ -172,6 +207,14 @@ def _replace_once(source, old, new):
     if source.count(old) != 1:
         raise RuntimeError('BL-01B: prior financial function differs from the reviewed version')
     return source.replace(old, new, 1)
+
+
+def _remove_between_once(source, start, end):
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise RuntimeError('BL-01B: financial function does not match the reviewed boundary')
+    left = source.index(start)
+    right = source.index(end, left + len(start))
+    return source[:left] + source[right:]
 
 
 def _function(cursor, name):
@@ -195,6 +238,10 @@ def install(apps, schema_editor):
         cursor.execute('ALTER FUNCTION public.store_bl01_record_identity(bigint,uuid,text,text) OWNER TO mp_b03d_owner')
         cursor.execute('REVOKE ALL ON FUNCTION public.store_bl01_record_identity(bigint,uuid,text,text) FROM PUBLIC')
         cursor.execute('GRANT EXECUTE ON FUNCTION public.store_bl01_record_identity(bigint,uuid,text,text) TO mp_b03d_executor_test')
+        cursor.execute(IDENTITY_RESULT)
+        cursor.execute('ALTER FUNCTION public.store_bl01_identity_result(uuid) OWNER TO mp_b03d_owner')
+        cursor.execute('REVOKE ALL ON FUNCTION public.store_bl01_identity_result(uuid) FROM PUBLIC')
+        cursor.execute('GRANT EXECUTE ON FUNCTION public.store_bl01_identity_result(uuid) TO mp_b03d_executor_test')
         order = _function(cursor, 'public.store_r01_order_guard()')
         order = _replace_once(order,
             "IF NEW.state <> 'created' OR NEW.paid_at IS NOT NULL",
@@ -232,7 +279,9 @@ def uninstall(apps, schema_editor):
         if cursor.fetchone()[0]:
             raise RuntimeError('BL-01B: new orders exist; rollback requires a reviewed transition')
         order = _function(cursor, 'public.store_r01_order_guard()')
-        order = _replace_once(order, ORDER_IDENTITY_GUARD, '')
+        order = _remove_between_once(order,
+            '    IF NEW.buyer_email IS DISTINCT FROM OLD.buyer_email AND NOT (',
+            '    IF NEW.paid_at IS DISTINCT FROM OLD.paid_at AND NOT (')
         new_insert = "IF NEW.state <> 'created' OR NEW.buyer_email <> '' OR NEW.paid_at IS NOT NULL"
         old_insert = "IF NEW.state <> 'created' OR NEW.paid_at IS NOT NULL"
         if new_insert in order:
@@ -241,7 +290,9 @@ def uninstall(apps, schema_editor):
             raise RuntimeError('BL-01B: order insert guard differs from the reviewed version')
         cursor.execute(order)
         confirm = _function(cursor, 'public.store_b03d_confirm(bigint)')
-        confirm = _replace_once(confirm, CONFIRM_IDENTITY_GUARD, '')
+        confirm = _remove_between_once(confirm,
+            '     OR NOT EXISTS (\n       SELECT 1 FROM public.store_checkoutdeliveryidentity i',
+            "     OR v_order.file_key_snapshot='' OR v_order.file_revision_snapshot=''")
         confirm = _replace_once(confirm,
             "  UPDATE public.store_order SET buyer_email=CASE WHEN v_order.buyer_email='' THEN\n"
             "    (SELECT i.email FROM public.store_checkoutdeliveryidentity i\n"
@@ -251,6 +302,7 @@ def uninstall(apps, schema_editor):
             "  UPDATE public.store_order SET state='paid', paid_at=v_check.paid_at,")
         cursor.execute(confirm)
         cursor.execute('DROP FUNCTION public.store_bl01_record_identity(bigint,uuid,text,text)')
+        cursor.execute('DROP FUNCTION IF EXISTS public.store_bl01_identity_result(uuid)')
         cursor.execute('DROP TRIGGER IF EXISTS store_bl01_access_guard_trg ON public.store_deliveryaccess')
         cursor.execute('DROP FUNCTION IF EXISTS public.store_bl01_access_guard()')
         cursor.execute('DROP TRIGGER store_bl01_identity_guard_trg ON public.store_checkoutdeliveryidentity')

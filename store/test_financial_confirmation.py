@@ -15,7 +15,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
-from django.db import connection, connections
+from django.db import ProgrammingError, connection, connections
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -65,6 +65,10 @@ class FinancialConfirmationTests(TransactionTestCase):
               GRANT USAGE ON SCHEMA public TO mp_b03d_test_web;
               GRANT SELECT, UPDATE ON public.store_order, public.store_paymentattempt,
                 public.store_paymentproviderevent TO mp_b03d_test_web;
+              GRANT SELECT ON public.store_deliveryentitlement TO mp_b03d_test_web;
+              GRANT SELECT, INSERT, UPDATE ON public.store_deliveryaccess TO mp_b03d_test_web;
+              GRANT USAGE, SELECT ON SEQUENCE public.store_deliveryaccess_id_seq
+                TO mp_b03d_test_web;
               GRANT INSERT ON public.store_deliveryentitlement TO mp_b03d_test_web;
             """)
             for role, password in cls.role_passwords.items():
@@ -114,7 +118,9 @@ class FinancialConfirmationTests(TransactionTestCase):
         try:
             return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
                 finance_connection=finance, provider_event_id=provider_event_id)
-        except psycopg.Error:
+        except psycopg.errors.RaiseException as exc:
+            if 'B-03D: confirmation requires reconciliation' not in str(exc):
+                raise
             ready = FinancialVerification.objects.filter(order=self.order, state='ready').first()
             if ready is None or CheckoutDeliveryIdentity.objects.filter(verification=ready).exists():
                 raise
@@ -125,7 +131,8 @@ class FinancialConfirmationTests(TransactionTestCase):
     def _ready_without_identity(self, finance):
         # BL-01B.2 will record authenticated identity before attempting confirmation.
         # Here the existing reconciler must fail closed while retaining payment facts.
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
                 finance_connection=finance)
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
@@ -141,6 +148,18 @@ class FinancialConfirmationTests(TransactionTestCase):
         with finance.cursor() as cursor:
             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
             return cursor.fetchone()[0]
+
+    def _pending_verification(self, finance):
+        with finance.cursor() as cursor:
+            cursor.execute("""SELECT public.store_b03d_record(
+              %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+              %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+              (str(uuid.uuid4()), self.order.pk, self.attempt_id, 'acct_synthetic',
+               'test', self.session_id, self.intent_id, 'evt_success', self.success_time,
+               self.order.amount_minor, 'MXN', self.order.stripe_price_id_snapshot,
+               self.order.stripe_product_id_snapshot, 1, 'pending_delivery',
+               'file_temporarily_unavailable'))
+            return FinancialVerification.objects.get(pk=cursor.fetchone()[0])
 
     def test_bl01_identity_valid_financial_confirmation_and_replay(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -193,16 +212,19 @@ class FinancialConfirmationTests(TransactionTestCase):
         finance = self.role_connection('mp_b03d_test_finance')
         verification = self._ready_without_identity(finance)
         self._record_identity(finance, verification, 'absent', '')
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             self._confirm_identity(finance, verification)
         self._record_identity(finance, verification, 'invalid', '')
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             self._confirm_identity(finance, verification)
         self._record_identity(finance, verification, 'valid', 'first@example.invalid')
         self._record_identity(finance, verification, 'valid', 'second@example.invalid')
         self.assertTrue(CheckoutDeliveryIdentity.objects.filter(
             verification=verification, result='conflict').exists())
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             self._confirm_identity(finance, verification)
         self.order.refresh_from_db()
         attempt = PaymentAttempt.objects.get(pk=self.attempt_id)
@@ -229,12 +251,76 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual((review.state, review.reason_code, review.paid_at),
                          ('review', 'identity_invalid', self.success_time))
         self._record_identity(finance, ready)
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             self._confirm_identity(finance, ready)
         self.order.refresh_from_db()
         self.assertEqual((self.order.state, self.order.buyer_email),
                          ('awaiting_payment', ''))
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_different_emails_across_same_operation_verifications_block_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        pending = self._pending_verification(finance)
+        self.assertEqual((pending.order_id, pending.attempt_id,
+                          pending.provider_account_id, pending.environment,
+                          pending.session_id, pending.payment_intent_id),
+                         (ready.order_id, ready.attempt_id,
+                          ready.provider_account_id, ready.environment,
+                          ready.session_id, ready.payment_intent_id))
+        first_id = self._record_identity(finance, pending, email='first@example.invalid')
+        second_id = self._record_identity(finance, ready, email='second@example.invalid')
+        self.assertEqual((CheckoutDeliveryIdentity.objects.get(pk=first_id).result,
+                          CheckoutDeliveryIdentity.objects.get(pk=second_id).result),
+                         ('valid', 'conflict'))
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
+            self._confirm_identity(finance, ready)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email), ('awaiting_payment', ''))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_same_email_across_operation_verifications_allows_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        pending = self._pending_verification(finance)
+        self._record_identity(finance, pending, email='same@example.invalid')
+        second_id = self._record_identity(finance, ready, email='same@example.invalid')
+        self.assertEqual(CheckoutDeliveryIdentity.objects.get(pk=second_id).result, 'valid')
+        entitlement_id = self._confirm_identity(finance, ready)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email),
+                         ('paid', 'same@example.invalid'))
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(DeliveryEntitlement.objects.get(order=self.order).pk, entitlement_id)
+
+    def test_bl01_late_different_verification_blocks_before_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        pending = self._pending_verification(finance)
+        self._record_identity(finance, ready, email='first@example.invalid')
+        later_id = self._record_identity(finance, pending, email='second@example.invalid')
+        self.assertEqual(CheckoutDeliveryIdentity.objects.get(pk=later_id).result, 'conflict')
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
+            self._confirm_identity(finance, ready)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_cross_verification_conflict_after_grant_preserves_right(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        pending = self._pending_verification(finance)
+        self._record_identity(finance, ready, email='first@example.invalid')
+        entitlement_id = self._confirm_identity(finance, ready)
+        later_id = self._record_identity(finance, pending,
+            email='second@example.invalid')
+        self.assertEqual(CheckoutDeliveryIdentity.objects.get(pk=later_id).result, 'conflict')
+        self.assertEqual(self._confirm_identity(finance, ready), entitlement_id)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.buyer_email),
+                         ('paid', 'first@example.invalid'))
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
 
     def test_bl01_identity_roles_and_access_immutability(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -259,25 +345,29 @@ class FinancialConfirmationTests(TransactionTestCase):
                           finance_execute, definer), (False, False, False, True, True))
         self.assertIn('search_path=pg_catalog, public, pg_temp', config)
         with web.cursor() as cursor:
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'BL-01B: delivery identity is protected'):
                 cursor.execute('UPDATE public.store_order SET buyer_email=%s WHERE id=%s',
                     ('wrong@example.invalid', self.order.pk))
-            with self.assertRaises(Exception):
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
-            with self.assertRaises(Exception):
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
                     (verification.pk, str(uuid.uuid4()), 'valid', 'wrong@example.invalid'))
         self._record_identity(finance, verification)
         entitlement = DeliveryEntitlement.objects.get(pk=self._confirm_identity(finance, verification))
         access = ensure_access(entitlement)
         with connection.cursor() as cursor:
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(ProgrammingError,
+                                        'BL-01B: delivery access identity is immutable'):
                 cursor.execute('UPDATE public.store_deliveryaccess SET email=%s WHERE id=%s',
                     ('wrong@example.invalid', access.pk))
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(ProgrammingError,
+                                        'BL-01B: delivery access identity is immutable'):
                 cursor.execute('UPDATE public.store_deliveryaccess SET entitlement_id=%s WHERE id=%s',
                     (entitlement.pk + 1, access.pk))
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(ProgrammingError,
+                                        'BL-01B: identity evidence is immutable'):
                 cursor.execute('DELETE FROM public.store_checkoutdeliveryidentity WHERE verification_id=%s',
                     (verification.pk,))
         access.refresh_from_db()
@@ -292,9 +382,73 @@ class FinancialConfirmationTests(TransactionTestCase):
         new_order.creation_key = uuid.uuid4()
         new_order.state = Order.State.CREATED
         new_order.buyer_email = 'unverified@example.invalid'
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(ProgrammingError,
+                                    'B-02A: invalid initial order state'):
             new_order.save()
         self.assertEqual(Order.objects.count(), 1)
+
+    def test_bl01_effective_web_access_and_finance_result_permissions(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        web = self.role_connection('mp_b03d_test_web')
+        verification = self._ready_without_identity(finance)
+        observation_key = uuid.uuid4()
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
+                (verification.pk, str(observation_key), 'valid', 'lab@example.invalid'))
+            cursor.execute('SELECT public.store_bl01_identity_result(%s::uuid)',
+                (str(observation_key),))
+            self.assertEqual(cursor.fetchone()[0], 'valid')
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT id FROM public.store_checkoutdeliveryidentity LIMIT 1')
+        entitlement_id = self._confirm_identity(finance, verification)
+        with web.cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'BL-01B: delivery access requires authorized identity'):
+                cursor.execute("""INSERT INTO public.store_deliveryaccess
+                  (public_id, entitlement_id, email, token_generation,
+                   emailed_generation, created_at, last_emailed_at)
+                  VALUES (%s::uuid,%s,%s,1,0,now(),NULL)""",
+                  (str(uuid.uuid4()), entitlement_id, 'wrong@example.invalid'))
+            cursor.execute("""INSERT INTO public.store_deliveryaccess
+              (public_id, entitlement_id, email, token_generation,
+               emailed_generation, created_at, last_emailed_at)
+              VALUES (%s::uuid,%s,%s,1,0,now(),NULL) RETURNING id""",
+              (str(uuid.uuid4()), entitlement_id, 'lab@example.invalid'))
+            access_id = cursor.fetchone()[0]
+            cursor.execute('UPDATE public.store_deliveryaccess SET token_generation=2 WHERE id=%s',
+                           (access_id,))
+            cursor.execute('SELECT token_generation FROM public.store_deliveryaccess WHERE id=%s',
+                           (access_id,))
+            self.assertEqual(cursor.fetchone()[0], 2)
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'BL-01B: delivery access identity is immutable'):
+                cursor.execute('UPDATE public.store_deliveryaccess SET email=%s WHERE id=%s',
+                    ('wrong@example.invalid', access_id))
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'BL-01B: delivery access identity is immutable'):
+                cursor.execute('UPDATE public.store_deliveryaccess SET entitlement_id=%s WHERE id=%s',
+                    (entitlement_id + 1, access_id))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT id FROM public.store_checkoutdeliveryidentity LIMIT 1')
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('UPDATE public.store_checkoutdeliveryidentity SET result=%s',
+                    ('invalid',))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT public.store_bl01_identity_result(%s::uuid)',
+                    (str(observation_key),))
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT EXISTS (
+              SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) acl
+              WHERE p.oid IN (
+                'public.store_b03d_record(uuid,bigint,bigint,bigint,text,text,text,text,text,timestamptz,bigint,text,text,text,integer,text,text)'::regprocedure,
+                'public.store_b03d_confirm(bigint)'::regprocedure,
+                'public.store_bl01_record_identity(bigint,uuid,text,text)'::regprocedure,
+                'public.store_bl01_identity_result(uuid)'::regprocedure)
+                AND acl.grantee=0 AND acl.privilege_type='EXECUTE')""")
+            self.assertFalse(cursor.fetchone()[0])
+        access = DeliveryAccess.objects.get(pk=access_id)
+        self.assertEqual((access.email, access.entitlement_id, access.token_generation),
+                         ('lab@example.invalid', entitlement_id, 2))
 
     def test_bl01_identity_late_conflict_preserves_applied_purchase(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -320,7 +474,8 @@ class FinancialConfirmationTests(TransactionTestCase):
               CREATE TRIGGER test_bl01_abort_grant BEFORE INSERT ON public.store_deliveryentitlement
               FOR EACH ROW EXECUTE FUNCTION public.test_bl01_abort_grant();""")
         try:
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'synthetic grant failure'):
                 self._confirm_identity(finance, verification)
         finally:
             with connection.cursor() as cursor:
@@ -348,7 +503,9 @@ class FinancialConfirmationTests(TransactionTestCase):
                 gate.wait(timeout=5)
                 try:
                     return ('confirmed', self._confirm_identity(worker, verification))
-                except Exception:
+                except psycopg.errors.RaiseException as exc:
+                    if 'B-03D: confirmation requires reconciliation' not in str(exc):
+                        raise
                     return ('blocked', None)
 
         def run_conflict():
@@ -396,14 +553,16 @@ class FinancialConfirmationTests(TransactionTestCase):
             events={'evt_second': ProviderEvent('evt_second', 'acct_synthetic', 'test',
                 'payment_intent.succeeded', second_intent, now - timedelta(seconds=5))})
         with override_settings(PRIVATE_PRODUCT_ROOT=second_directory):
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'B-03D: confirmation requires reconciliation'):
                 reconcile_simulated_payment(order_id=second_order.pk, provider=second_provider,
                     finance_connection=finance)
         second = FinancialVerification.objects.get(order=second_order, state='ready')
         self.assertNotEqual((first.order_id, first.attempt_id, first.session_id),
                             (second.order_id, second.attempt_id, second.session_id))
         self._record_identity(finance, second)
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                    'B-03D: confirmation requires reconciliation'):
             self._confirm_identity(finance, first)
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
 
@@ -922,13 +1081,15 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
                             (FinancialVerification.objects.get(order=order, state='applied').pk,))
                         self.assertEqual(cursor.fetchone()[0], entitlement.pk)
-                        with self.assertRaises(Exception):
+                        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                                    'B-03D: confirmation requires reconciliation'):
                             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
                                 (pending_verification_id,))
                         cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
                             (pending_verification_id, str(uuid.uuid4()), 'valid',
                              'different@example.invalid'))
-                        with self.assertRaises(Exception):
+                        with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                                    'B-03D: confirmation requires reconciliation'):
                             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
                                 (pending_verification_id,))
                     self.assertEqual(Order.objects.get(pk=pending_order.pk).state,
