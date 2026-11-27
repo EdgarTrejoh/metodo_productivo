@@ -1,6 +1,7 @@
 import os
 import uuid
 
+from django import forms
 from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, StreamingHttpResponse
@@ -17,6 +18,10 @@ from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
 from .models import (CheckoutRequest, DeliveryEntitlement, DigitalProduct,
                      FinancialVerification, Order, PaymentAttempt)
+
+
+class RecoveryEmailForm(forms.Form):
+    email = forms.EmailField(label='Correo para recibir el acceso', max_length=254)
 
 
 def _ready(product):
@@ -152,7 +157,7 @@ def download(request, access_id, token):
 
 
 def recover(request):
-    form = CheckoutEmailForm(request.POST or None)
+    form = RecoveryEmailForm(request.POST or None)
     sent = False
     if request.method == 'POST':
         if form.is_valid():
