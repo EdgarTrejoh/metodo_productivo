@@ -754,11 +754,41 @@ class DeliveryDownloadAttempt(models.Model):
 
 
 class DeliveryRecoveryRequest(models.Model):
+    class DeliveryState(models.TextChoices):
+        NONE = 'none', 'Sin aviso'
+        PENDING = 'pending', 'Pendiente de envío'
+        SENDING = 'sending', 'En envío'
+        SENT = 'sent', 'Enviado'
+        SUPERSEDED = 'superseded', 'Sustituido o no elegible'
+
     email_sha256 = models.CharField(max_length=64)
     source_sha256 = models.CharField(max_length=64)
     accepted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    delivery_state = models.CharField(max_length=12, choices=DeliveryState.choices,
+                                      default=DeliveryState.NONE)
+    send_attempts = models.PositiveSmallIntegerField(default=0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_result_code = models.CharField(max_length=40, blank=True)
+    claim_key = models.UUIDField(null=True, blank=True, editable=False)
+    sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=['email_sha256', 'created_at'], name='store_deliv_email_s_1c8c09_idx'),
-                   models.Index(fields=['source_sha256', 'created_at'], name='store_deliv_source__b1015a_idx')]
+                   models.Index(fields=['source_sha256', 'created_at'], name='store_deliv_source__b1015a_idx'),
+                   models.Index(fields=['delivery_state', 'last_attempt_at'],
+                                name='store_recovery_outbox_idx')]
+
+
+class DeliveryRecoveryItem(models.Model):
+    """Generación de un derecho incluida en una solicitud; nunca almacena el token."""
+
+    request = models.ForeignKey(DeliveryRecoveryRequest, on_delete=models.PROTECT,
+                                related_name='items')
+    access = models.ForeignKey(DeliveryAccess, on_delete=models.PROTECT,
+                               related_name='recovery_items')
+    generation = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['request', 'access'],
+                                               name='store_recovery_one_item_per_access')]

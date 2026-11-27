@@ -3,6 +3,9 @@
 import hashlib
 import hmac
 import re
+import smtplib
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -15,7 +18,8 @@ from django.utils.crypto import salted_hmac
 
 from store.file_versions import FileVersionError, LocalVersionStorage, verify_file_version
 from store.models import (DeliveryAccess, DeliveryDownloadAttempt, DeliveryEntitlement,
-                          DeliveryRecoveryRequest, Order, ProductFileVersion)
+                          DeliveryRecoveryItem, DeliveryRecoveryRequest, Order,
+                          ProductFileVersion)
 
 
 class AccessDenied(ValueError):
@@ -32,6 +36,27 @@ def _link(access):
     return settings.CHECKOUT_RETURN_ORIGIN + reverse('store_access', args=[access.public_id, _token(access)])
 
 
+def _advisory_key(value):
+    unsigned = int(hashlib.sha256(value.encode()).hexdigest()[:16], 16)
+    return unsigned if unsigned < 2**63 else unsigned - 2**64
+
+
+@contextmanager
+def _email_send_lock(email_digest):
+    """Serializa SMTP con nuevas rotaciones sin mantener una transacción abierta."""
+    if connection.vendor != 'postgresql':
+        yield
+        return
+    key = _advisory_key(f'email:{email_digest}')
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_advisory_lock(%s)', (key,))
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_advisory_unlock(%s)', (key,))
+
+
 def ensure_access(entitlement):
     if entitlement.status != DeliveryEntitlement.Status.ACTIVE or not entitlement.order.buyer_email:
         raise AccessDenied('El derecho no tiene correo de entrega activo.')
@@ -45,24 +70,30 @@ def ensure_access(entitlement):
 
 def send_delivery_notice(access):
     """Un reintento conserva el mismo enlace; SMTP puede entregar dos copias."""
-    access.refresh_from_db()
-    if access.emailed_generation >= access.token_generation:
-        return False
-    if access.entitlement.status != DeliveryEntitlement.Status.ACTIVE:
-        return False
-    body = (f'Tu compra TEST de {access.entitlement.order.product_name_snapshot} fue confirmada.\n\n'
-            f'Accede a tu archivo privado: {_link(access)}\n\n'
-            'El acceso vence 14 días después del pago y admite tres descargas completas.\n'
-            'Si necesitas un enlace nuevo, usa la recuperación de acceso en el portal.\n')
-    send_mail('Acceso a tu producto digital | Método Productivo', body,
-              settings.DEFAULT_FROM_EMAIL, [access.email], fail_silently=False)
-    with transaction.atomic():
-        locked = DeliveryAccess.objects.select_for_update().get(pk=access.pk)
-        if locked.token_generation == access.token_generation:
-            locked.emailed_generation = access.token_generation
-            locked.last_emailed_at = timezone.now()
-            locked.save(update_fields=['emailed_generation', 'last_emailed_at'])
-    return True
+    email_digest = hashlib.sha256(access.email.strip().lower().encode()).hexdigest()
+    with _email_send_lock(email_digest):
+        access = DeliveryAccess.objects.select_related('entitlement__order').get(pk=access.pk)
+        # Los avisos anteriores a 0021 conservan su reintento individual. Las
+        # generaciones del nuevo outbox sólo salen por su lote consolidado.
+        if access.emailed_generation >= access.token_generation or (
+                access.token_generation > 1 and DeliveryRecoveryItem.objects.filter(
+                    access=access, generation=access.token_generation).exists()):
+            return False
+        if access.entitlement.status != DeliveryEntitlement.Status.ACTIVE:
+            return False
+        body = (f'Tu compra TEST de {access.entitlement.order.product_name_snapshot} fue confirmada.\n\n'
+                f'Accede a tu archivo privado: {_link(access)}\n\n'
+                'El acceso vence 14 días después del pago y admite tres descargas completas.\n'
+                'Si necesitas un enlace nuevo, usa la recuperación de acceso en el portal.\n')
+        send_mail('Acceso a tu producto digital | Método Productivo', body,
+                  settings.DEFAULT_FROM_EMAIL, [access.email], fail_silently=False)
+        with transaction.atomic():
+            locked = DeliveryAccess.objects.select_for_update().get(pk=access.pk)
+            if locked.token_generation == access.token_generation:
+                locked.emailed_generation = access.token_generation
+                locked.last_emailed_at = timezone.now()
+                locked.save(update_fields=['emailed_generation', 'last_emailed_at'])
+        return True
 
 
 def resolve_access(public_id, token):
@@ -165,43 +196,171 @@ def stream_private_version(version, attempt):
                 locked.save(update_fields=['state', 'finished_at'])
 
 
+RECOVERY_CLAIM_LEASE = timedelta(minutes=2)
+
+
+def _recovery_due(batch, now):
+    if batch.delivery_state == DeliveryRecoveryRequest.DeliveryState.SENDING:
+        if batch.last_attempt_at and now - batch.last_attempt_at < RECOVERY_CLAIM_LEASE:
+            return False
+    elif batch.delivery_state != DeliveryRecoveryRequest.DeliveryState.PENDING:
+        return False
+    if batch.last_attempt_at:
+        seconds = min(300, 15 * 2 ** min(max(batch.send_attempts - 1, 0), 4))
+        if now < batch.last_attempt_at + timedelta(seconds=seconds):
+            return False
+    return True
+
+
+def _recovery_remaining(access, now):
+    right = access.entitlement
+    if (right.status != DeliveryEntitlement.Status.ACTIVE or right.expires_at <= now
+            or right.environment != 'test' or right.order.state != Order.State.PAID):
+        return 0
+    return download_counts(access, now=now).remaining
+
+
+def _finish_recovery(batch_id, claim_key, *, sent_access_ids=(), result_code=''):
+    with transaction.atomic():
+        batch = DeliveryRecoveryRequest.objects.select_for_update().get(pk=batch_id)
+        if batch.claim_key != claim_key or batch.delivery_state != batch.DeliveryState.SENDING:
+            return False
+        if sent_access_ids:
+            for access in DeliveryAccess.objects.select_for_update().filter(
+                    pk__in=sent_access_ids).order_by('pk'):
+                item = batch.items.get(access_id=access.pk)
+                if access.token_generation == item.generation:
+                    access.emailed_generation = item.generation
+                    access.last_emailed_at = timezone.now()
+                    access.save(update_fields=['emailed_generation', 'last_emailed_at'])
+            batch.delivery_state = batch.DeliveryState.SENT
+            batch.sent_at = timezone.now()
+            batch.last_result_code = 'smtp_accepted'
+        else:
+            batch.delivery_state = (batch.DeliveryState.SUPERSEDED if result_code in (
+                'no_eligible_at_send', 'generation_superseded', 'identity_mismatch')
+                else batch.DeliveryState.PENDING)
+            batch.last_result_code = result_code
+        batch.claim_key = None
+        batch.save(update_fields=['delivery_state', 'sent_at', 'last_result_code', 'claim_key'])
+        return bool(sent_access_ids)
+
+
+def send_recovery_notice(batch_id):
+    """Outbox recuperable: un aviso por lote, sin persistir tokens ni cuerpo SMTP."""
+    digest = DeliveryRecoveryRequest.objects.only('email_sha256').get(pk=batch_id).email_sha256
+    with _email_send_lock(digest):
+        with transaction.atomic():
+            batch = DeliveryRecoveryRequest.objects.select_for_update().get(pk=batch_id)
+            now = timezone.now()
+            if not _recovery_due(batch, now):
+                return False
+            claim_key = uuid.uuid4()
+            batch.delivery_state = batch.DeliveryState.SENDING
+            batch.claim_key = claim_key
+            batch.send_attempts += 1
+            batch.last_attempt_at = now
+            batch.save(update_fields=['delivery_state', 'claim_key', 'send_attempts',
+                                      'last_attempt_at'])
+        items = list(DeliveryRecoveryItem.objects.filter(request_id=batch_id)
+            .select_related('access__entitlement__order').order_by('access_id'))
+        if not items:
+            _finish_recovery(batch_id, claim_key, result_code='no_eligible_at_send')
+            return False
+        recipient = items[0].access.email
+        if hashlib.sha256(recipient.strip().lower().encode()).hexdigest() != digest or any(
+                item.access.email != recipient or item.access.token_generation != item.generation
+                for item in items):
+            _finish_recovery(batch_id, claim_key, result_code='generation_superseded')
+            return False
+        lines = ['Solicitaste recuperar tus compras TEST en Método Productivo.',
+                 'Esto no es una compra nueva. Cada acceso conserva su vigencia y límite original.']
+        sent_access_ids = []
+        now = timezone.now()
+        for item in items:
+            access = item.access
+            right = access.entitlement
+            remaining = _recovery_remaining(access, now)
+            if remaining <= 0:
+                continue
+            lines.extend(('', f'Producto: {right.order.product_name_snapshot}',
+                f'Referencia de compra: {right.order.public_id}',
+                f'Vencimiento: {timezone.localtime(right.expires_at):%Y-%m-%d %H:%M %Z}',
+                f'Descargas restantes: {remaining}', f'Acceso: {_link(access)}'))
+            sent_access_ids.append(access.pk)
+        if not sent_access_ids:
+            _finish_recovery(batch_id, claim_key, result_code='no_eligible_at_send')
+            return False
+        lines.extend(('', 'Un enlace nuevo no restablece el límite de descargas.'))
+        try:
+            sent = send_mail('Recuperación de tus compras | Método Productivo',
+                '\n'.join(lines), settings.DEFAULT_FROM_EMAIL, [recipient],
+                fail_silently=False)
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused,
+                smtplib.SMTPDataError, smtplib.SMTPAuthenticationError):
+            _finish_recovery(batch_id, claim_key, result_code='smtp_rejected')
+            return False
+        except Exception:
+            # La conexión pudo interrumpirse después de la aceptación por SMTP.
+            _finish_recovery(batch_id, claim_key, result_code='smtp_outcome_uncertain')
+            return False
+        if sent != 1:
+            _finish_recovery(batch_id, claim_key, result_code='smtp_rejected')
+            return False
+        return _finish_recovery(batch_id, claim_key, sent_access_ids=sent_access_ids)
+
+
+def drain_recovery_outbox(*, limit=20):
+    """El worker puede reconstruir lotes pendientes tras reiniciar el proceso."""
+    candidates = list(DeliveryRecoveryRequest.objects.filter(accepted=True,
+        delivery_state__in=(DeliveryRecoveryRequest.DeliveryState.PENDING,
+                            DeliveryRecoveryRequest.DeliveryState.SENDING))
+        .order_by('pk').values_list('pk', flat=True)[:limit])
+    return sum(bool(send_recovery_notice(batch_id)) for batch_id in candidates)
+
+
 def recover_email(email, source):
-    """Respuesta uniforme; límite duradero de 3 solicitudes por correo y 10 por origen/hora."""
+    """Una solicitud, un lote durable; respuesta pública uniforme y límites vigentes."""
     email = email.strip().lower()
     email_digest = hashlib.sha256(email.encode()).hexdigest()
     source_digest = hashlib.sha256(source.encode()).hexdigest()
     since = timezone.now() - timedelta(hours=1)
     with transaction.atomic():
         if connection.vendor == 'postgresql':
-            # Serialize simultaneous requests for either limit before counting.
-            keys = []
-            for value in (f'email:{email_digest}', f'source:{source_digest}'):
-                unsigned = int(hashlib.sha256(value.encode()).hexdigest()[:16], 16)
-                keys.append(unsigned if unsigned < 2**63 else unsigned - 2**64)
+            keys = sorted(_advisory_key(value) for value in (
+                f'email:{email_digest}', f'source:{source_digest}'))
             with connection.cursor() as cursor:
-                for key in sorted(keys):
+                for key in keys:
                     cursor.execute('SELECT pg_advisory_xact_lock(%s)', (key,))
         email_count = DeliveryRecoveryRequest.objects.filter(email_sha256=email_digest,
             created_at__gte=since).count()
         source_count = DeliveryRecoveryRequest.objects.filter(source_sha256=source_digest,
             created_at__gte=since).count()
-        allowed = email_count < 3 and source_count < 10
         request = DeliveryRecoveryRequest.objects.create(email_sha256=email_digest,
             source_sha256=source_digest, accepted=False)
-        if not allowed:
+        if email_count >= 3 or source_count >= 10:
             return False
-        access = DeliveryAccess.objects.select_for_update(of=('self',)).select_related('entitlement').filter(email=email,
-            entitlement__status=DeliveryEntitlement.Status.ACTIVE,
-            entitlement__expires_at__gt=timezone.now()).order_by('-created_at').first()
-        if not access:
+        now = timezone.now()
+        accesses = list(DeliveryAccess.objects.select_for_update(of=('self',))
+            .select_related('entitlement__order').filter(email=email,
+                entitlement__status=DeliveryEntitlement.Status.ACTIVE,
+                entitlement__expires_at__gt=now, entitlement__environment='test',
+                entitlement__order__state=Order.State.PAID).order_by('pk'))
+        eligible = [access for access in accesses if _recovery_remaining(access, now) > 0]
+        if not eligible:
             return False
-        access.token_generation += 1
-        access.save(update_fields=['token_generation'])
+        DeliveryRecoveryRequest.objects.filter(email_sha256=email_digest,
+            delivery_state__in=(DeliveryRecoveryRequest.DeliveryState.PENDING,
+                                DeliveryRecoveryRequest.DeliveryState.SENDING)).update(
+            delivery_state=DeliveryRecoveryRequest.DeliveryState.SUPERSEDED,
+            last_result_code='newer_request', claim_key=None)
+        for access in eligible:
+            access.token_generation += 1
+            access.save(update_fields=['token_generation'])
+            DeliveryRecoveryItem.objects.create(request=request, access=access,
+                                                generation=access.token_generation)
         request.accepted = True
-        request.save(update_fields=['accepted'])
-    # El worker reintenta el correo si SMTP falla o se interrumpe este proceso.
-    try:
-        send_delivery_notice(access)
-    except Exception:
-        return False
+        request.delivery_state = request.DeliveryState.PENDING
+        request.save(update_fields=['accepted', 'delivery_state'])
+    send_recovery_notice(request.pk)
     return True

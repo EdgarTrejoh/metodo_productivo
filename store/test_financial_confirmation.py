@@ -1568,5 +1568,4 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         order_id=pending_order.pk).exists())
         finally:
             # Keep the test database on the current graph for runner teardown.
-            if not CheckoutDeliveryIdentity._meta.db_table in connection.introspection.table_names():
-                call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)

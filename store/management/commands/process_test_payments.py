@@ -8,7 +8,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
-from store.delivery_services import ensure_access, send_delivery_notice
+from store.delivery_services import (drain_recovery_outbox, ensure_access,
+                                     send_delivery_notice)
 from store.financial_services import reconcile_test_payment
 from store.models import CheckoutRequest, DeliveryEntitlement, Order, PaymentProviderEvent
 from store.stripe_test_provider import StripeTestProvider
@@ -92,3 +93,7 @@ class Command(BaseCommand):
                 send_delivery_notice(access)
             except Exception as exc:
                 self.stderr.write('test_delivery_notice_error=' + type(exc).__name__)
+        try:
+            drain_recovery_outbox()
+        except Exception as exc:
+            self.stderr.write('test_recovery_notice_error=' + type(exc).__name__)
