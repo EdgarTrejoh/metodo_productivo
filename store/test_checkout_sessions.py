@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.db import DatabaseError, IntegrityError, connection, connections, transaction
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
 
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import CheckoutPending, start_checkout
@@ -147,7 +148,97 @@ class CheckoutServiceTests(TestCase):
                     cursor.execute("UPDATE store_order SET state = 'awaiting_payment' WHERE id = %s", [self.order.pk])
 
 
+@override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True,
+                   CHECKOUT_RETURN_ORIGIN='https://example.invalid')
+class CheckoutPublicIntentTests(TestCase):
+    def test_public_checkout_uses_session_bound_intent_without_email(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(
+                PRIVATE_PRODUCT_ROOT=Path(root)):
+            product, _, _, provider, _ = checkout_fixture(root, 'public-intent')
+            detail_url = reverse('store_detail', args=[product.slug])
+            checkout_url = reverse('store_checkout', args=[product.slug])
+            browser = Client(enforce_csrf_checks=True)
+            detail = browser.get(detail_url)
+            self.assertEqual(detail.status_code, 200)
+            self.assertNotContains(detail, 'checkout-email')
+            self.assertNotContains(detail, 'name="email"')
+            intent = browser.session[f'checkout_intent_{product.pk}']
+            self.assertEqual(intent['product_id'], product.pk)
+            csrf = browser.cookies['csrftoken'].value
+            with patch('store.views.StripeTestProvider.from_environment', return_value=provider):
+                first = browser.post(checkout_url, {'intent': intent['creation_key'],
+                    'csrfmiddlewaretoken': csrf})
+                second = browser.post(checkout_url, {'intent': intent['creation_key'],
+                    'csrfmiddlewaretoken': csrf})
+            self.assertEqual((first.status_code, second.status_code), (302, 302))
+            order = Order.objects.get(creation_key=intent['creation_key'])
+            self.assertEqual(order.buyer_email, '')
+            self.assertEqual(PaymentAttempt.objects.filter(order=order).count(), 1)
+            self.assertEqual(provider.create_calls, 1)
+            other_browser = Client(enforce_csrf_checks=True)
+            other_browser.get(detail_url)
+            rejected = other_browser.post(checkout_url, {'intent': intent['creation_key'],
+                'csrfmiddlewaretoken': other_browser.cookies['csrftoken'].value})
+            self.assertEqual(rejected.status_code, 409)
+            self.assertEqual(Order.objects.filter(creation_key=intent['creation_key']).count(), 1)
+            second_root = Path(root) / 'second-product'
+            second_root.mkdir()
+            with override_settings(PRIVATE_PRODUCT_ROOT=second_root):
+                other_product, _, _, _, _ = checkout_fixture(second_root, 'other-public-intent')
+            other_url = reverse('store_checkout', args=[other_product.slug])
+            self.assertEqual(browser.post(other_url, {'intent': intent['creation_key'],
+                'csrfmiddlewaretoken': csrf}).status_code, 409)
+            self.assertEqual(browser.post(reverse('store_restart_checkout', args=[product.slug]),
+                {'csrfmiddlewaretoken': csrf}).status_code, 302)
+            browser.get(detail_url)
+            new_intent = browser.session[f'checkout_intent_{product.pk}']
+            self.assertNotEqual(new_intent['creation_key'], intent['creation_key'])
+
+    def test_missing_intent_cannot_create_order(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(
+                PRIVATE_PRODUCT_ROOT=Path(root)):
+            product, _, _, _, _ = checkout_fixture(root, 'missing-intent')
+            before = Order.objects.count()
+            response = self.client.post(reverse('store_checkout', args=[product.slug]),
+                                        {'intent': str(uuid.uuid4()), 'email': 'forged@example.invalid'})
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(Order.objects.count(), before)
+
+
 class CheckoutConcurrencyTests(TransactionTestCase):
+    def test_same_intention_concurrent_posts_share_order_attempt_and_session(self):
+        if connection.vendor != 'postgresql':
+            self.skipTest('La concurrencia requiere PostgreSQL.')
+        with tempfile.TemporaryDirectory() as root, override_settings(
+                PRIVATE_PRODUCT_ROOT=Path(root)):
+            product, _, _, provider, _ = checkout_fixture(root, 'same-intention')
+            creation_key, operation, request_key = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            barrier = __import__('threading').Barrier(2)
+
+            def run():
+                barrier.wait(timeout=5)
+                try:
+                    order = create_order(product_id=product.pk, creation_key=creation_key,
+                                         environment='test')
+                    return start_checkout(order_id=order.pk, operation_id=operation,
+                        request_idempotency_key=request_key, provider=provider,
+                        return_origin='https://example.invalid')
+                except CheckoutPending:
+                    return None
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda _: run(), range(2)))
+            order = Order.objects.get(creation_key=creation_key)
+            self.assertEqual(PaymentAttempt.objects.filter(order=order).count(), 1)
+            self.assertEqual(CheckoutRequest.objects.filter(attempt__order=order).count(), 1)
+            self.assertEqual(provider.create_calls, 1)
+            self.assertEqual(start_checkout(order_id=order.pk, operation_id=operation,
+                request_idempotency_key=request_key, provider=provider,
+                return_origin='https://example.invalid').session_id,
+                PaymentAttempt.objects.get(order=order).checkout_session_id)
+
     def test_two_operations_create_one_active_attempt(self):
         if connection.vendor != 'postgresql':
             self.skipTest('La concurrencia requiere PostgreSQL.')

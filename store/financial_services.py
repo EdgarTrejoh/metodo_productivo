@@ -1,6 +1,8 @@
 """Conciliación B-03D local con proveedor simulado y rol SQL separado."""
 
 import uuid
+import re
+import psycopg
 from dataclasses import dataclass
 from datetime import timedelta, timezone as dt_timezone
 
@@ -29,6 +31,34 @@ class ReconciliationResult:
 
 def _same_datetime(value):
     return value is not None and timezone.is_aware(value)
+
+
+def _identity_value(email):
+    if email is None or email == '':
+        return 'absent', ''
+    if not isinstance(email, str):
+        return 'invalid', ''
+    normalized = email.strip().lower()
+    if (len(normalized) > 254 or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', normalized)):
+        return 'invalid', ''
+    return 'valid', normalized
+
+
+def _record_identity(finance_connection, verification_id, email):
+    result, normalized = _identity_value(email)
+    key = uuid.uuid5(uuid.NAMESPACE_URL,
+        f'bl01-identity|{verification_id}|{result}|{normalized}')
+    try:
+        with finance_connection.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
+                           (verification_id, str(key), result, normalized))
+            cursor.execute('SELECT public.store_bl01_identity_result(%s::uuid)', (str(key),))
+            evaluated = cursor.fetchone()[0]
+        finance_connection.commit()
+    except Exception:
+        finance_connection.rollback()
+        raise
+    return evaluated
 
 
 def _provider_facts(order, attempt, request, provider):
@@ -124,6 +154,44 @@ def _record_review(order, attempt, request, finance_connection, reason):
     return ReconciliationResult('review', verification_id, reason=reason)
 
 
+def _record_identity_review(order, attempt, request, finance_connection,
+                            session, intent, line, success_event, reason):
+    paid_at = success_event.created.astimezone(dt_timezone.utc)
+    key = uuid.uuid5(uuid.NAMESPACE_URL,
+        f'bl01-review|{attempt.provider_account_id}|{session.id}|{intent.id}|'
+        f'{success_event.id}|{reason}')
+    try:
+        with finance_connection.cursor() as cursor:
+            cursor.execute("""SELECT public.store_b03d_record(
+                %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
+                %s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+                (str(key), order.pk, attempt.pk, None,
+                 attempt.provider_account_id, order.environment, session.id, intent.id,
+                 success_event.id, paid_at, order.amount_minor, order.currency,
+                 line.price_id, line.product_id, line.quantity, 'review', reason))
+            verification_id = cursor.fetchone()[0]
+        finance_connection.commit()
+    except Exception:
+        finance_connection.rollback()
+        raise
+    return ReconciliationResult('review', verification_id, reason=reason)
+
+
+def _same_ready_facts(verification, order, attempt, session, intent, success_event):
+    return (verification.order_id == order.pk and verification.attempt_id == attempt.pk
+        and verification.provider_account_id == attempt.provider_account_id
+        and verification.environment == order.environment
+        and verification.session_id == session.id
+        and verification.payment_intent_id == intent.id
+        and verification.success_event_id == success_event.id
+        and verification.paid_at == success_event.created.astimezone(dt_timezone.utc)
+        and verification.amount_minor == order.amount_minor
+        and verification.currency == order.currency
+        and verification.price_id == order.stripe_price_id_snapshot
+        and verification.product_id == order.stripe_product_id_snapshot
+        and verification.quantity == 1)
+
+
 def reconcile_simulated_payment(*, order_id, provider, finance_connection, provider_event_id=None):
     if type(provider) is not SimulatedFinancialProvider:
         raise FinancialConflict('simulator_required')
@@ -152,12 +220,29 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
     if order.state == Order.State.PAID:
         entitlement = DeliveryEntitlement.objects.get(order=order)
         verification = FinancialVerification.objects.get(order=order, state='applied')
+        # Una observación posterior se conserva, sin revocar una concesión aplicada.
+        try:
+            session = provider.get_session(verification.session_id)
+        except ProviderUnavailable:
+            session = None
+        if session is not None:
+            if (session.id != verification.session_id
+                    or session.account_id != verification.provider_account_id
+                    or session.environment != verification.environment
+                    or session.payment_intent_id != verification.payment_intent_id
+                    or session.client_reference_id != str(order.public_id)):
+                raise FinancialConflict('provider_purchase_mismatch')
+            identity_result = _record_identity(finance_connection, verification.pk,
+                                               session.customer_email)
+        else:
+            identity_result = ''
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
             if cursor.fetchone()[0] != entitlement.pk:
                 raise FinancialConflict('applied_entitlement_mismatch')
         finance_connection.commit()
-        return ReconciliationResult('applied', verification.pk, entitlement.pk)
+        return ReconciliationResult('applied', verification.pk, entitlement.pk,
+                                    'identity_conflict' if identity_result == 'conflict' else '')
     attempt = PaymentAttempt.objects.get(order=order, state=PaymentAttempt.State.SESSION_OPEN)
     request = CheckoutRequest.objects.get(attempt=attempt, state=CheckoutRequest.State.BOUND)
     if order.environment != 'test' or order.state != Order.State.AWAITING_PAYMENT:
@@ -197,25 +282,64 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
     source_key = uuid.uuid5(uuid.NAMESPACE_URL,
         f'b03d|{provider.account_id}|test|{session.id}|{intent.id}|'
         f'{success_event.id if success_event else "missing_success_event"}|{state}|{reason}')
-    try:
-        with finance_connection.cursor() as cursor:
-            cursor.execute("""SELECT public.store_b03d_record(
-                %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
-                %s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
-                (str(source_key), order.pk, attempt.pk, event_row.pk if event_row else None,
-                 provider.account_id, order.environment, session.id, intent.id,
-                 success_event.id if success_event else '', paid_at, order.amount_minor,
-                 order.currency, line.price_id, line.product_id, line.quantity, state, reason))
-            verification_id = cursor.fetchone()[0]
-        finance_connection.commit()
-    except Exception:
-        finance_connection.rollback()
-        applied = FinancialVerification.objects.filter(source_key=source_key, state='applied').first()
-        if applied and applied.order_id == order.pk and applied.attempt_id == attempt.pk:
-            entitlement = DeliveryEntitlement.objects.get(order_id=order.pk,
-                source_attempt_id=attempt.pk, grant_correlation_id=source_key)
-            return ReconciliationResult('applied', applied.pk, entitlement.pk)
-        raise
+    previous_ready = (FinancialVerification.objects.filter(order=order, state='ready').first()
+                      if state == 'ready' else None)
+    if previous_ready and not _same_ready_facts(previous_ready, order, attempt,
+                                                 session, intent, success_event):
+        return _record_identity_review(order, attempt, request, finance_connection,
+            session, intent, line, success_event, 'provider_purchase_mismatch')
+    if previous_ready:
+        verification_id = previous_ready.pk
+    else:
+        try:
+            with finance_connection.cursor() as cursor:
+                cursor.execute("""SELECT public.store_b03d_record(
+                    %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
+                    %s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+                    (str(source_key), order.pk, attempt.pk, event_row.pk if event_row else None,
+                     provider.account_id, order.environment, session.id, intent.id,
+                     success_event.id if success_event else '', paid_at, order.amount_minor,
+                     order.currency, line.price_id, line.product_id, line.quantity, state, reason))
+                verification_id = cursor.fetchone()[0]
+            finance_connection.commit()
+        except psycopg.Error as exc:
+            finance_connection.rollback()
+            expected_race = (
+                isinstance(exc, psycopg.errors.UniqueViolation)
+                and exc.diag.constraint_name == 'store_fin_one_ready_order'
+            ) or (
+                isinstance(exc, psycopg.errors.RaiseException)
+                and 'B-03D: verification does not match checkout' in str(exc)
+            )
+            if not expected_race:
+                raise
+            applied = FinancialVerification.objects.filter(source_key=source_key, state='applied').first()
+            if applied and applied.order_id == order.pk and applied.attempt_id == attempt.pk:
+                entitlement = DeliveryEntitlement.objects.get(order_id=order.pk,
+                    source_attempt_id=attempt.pk, grant_correlation_id=source_key)
+                return ReconciliationResult('applied', applied.pk, entitlement.pk)
+            concurrent_ready = (FinancialVerification.objects.filter(order=order,
+                state='ready').first() if state == 'ready' else None)
+            if concurrent_ready and _same_ready_facts(concurrent_ready, order, attempt,
+                                                       session, intent, success_event):
+                verification_id = concurrent_ready.pk
+            else:
+                raise
+        except Exception:
+            finance_connection.rollback()
+            raise
+    identity_result = _record_identity(finance_connection, verification_id,
+                                       session.customer_email)
+    identity_reason = {
+        'absent': 'identity_absent',
+        'invalid': 'identity_invalid',
+        'conflict': 'identity_conflict',
+    }.get(identity_result, '')
+    if not identity_reason and order.buyer_email and order.buyer_email != _identity_value(session.customer_email)[1]:
+        identity_reason = 'identity_mismatch'
+    if identity_reason and success_event is not None:
+        return _record_identity_review(order, attempt, request, finance_connection,
+            session, intent, line, success_event, identity_reason)
     if state == 'review':
         return ReconciliationResult('review', verification_id, reason=reason)
     if reason:

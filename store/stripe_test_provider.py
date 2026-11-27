@@ -76,6 +76,7 @@ class StripeTestSession:
     amount_discount: int
     amount_tax: int
     amount_shipping: int
+    customer_email: str | None
 
     @property
     def session_id(self):
@@ -192,6 +193,7 @@ class StripeTestProvider:
             amount_discount=_integer(details, 'amount_discount'),
             amount_tax=_integer(details, 'amount_tax'),
             amount_shipping=_integer(details, 'amount_shipping'),
+            customer_email=_value(_value(raw, 'customer_details'), 'email'),
         )
         if (session.expires_at <= session.created or session.mode != 'payment'
                 or session.currency != 'MXN'

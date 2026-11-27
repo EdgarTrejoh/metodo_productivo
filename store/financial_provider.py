@@ -28,6 +28,7 @@ class ProviderSession:
     amount_discount: int = 0
     amount_tax: int = 0
     amount_shipping: int = 0
+    customer_email: str | None = None
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from django.utils import timezone
 from store.checkout_provider import ProviderUncertain, SimulatedCheckoutProvider
 from store.financial_provider import ProviderUnavailable
 from store.file_versions import assert_order_checkout_ready
-from store.models import CheckoutRequest, Order, OrderAuditEvent, PaymentAttempt
+from store.models import CheckoutRequest, FinancialVerification, Order, OrderAuditEvent, PaymentAttempt
 from store.order_services import (InvalidOrderOperation, OrderConflict,
     _write_authorized_state, _audit_on_sqlite, prepare_payment_attempt)
 
@@ -71,6 +71,8 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
     success_url = _return_url(return_origin, '/tienda/resultado/?estado=pendiente')
     cancel_url = _return_url(return_origin, '/tienda/resultado/?estado=cancelado')
     order = assert_order_checkout_ready(order_id)
+    if FinancialVerification.objects.filter(order_id=order_id, paid_at__isnull=False).exists():
+        raise CheckoutPending('Esta intención registra un pago en revisión; no se iniciará otro cobro.')
     if order.state not in (Order.State.CREATED, Order.State.AWAITING_PAYMENT):
         raise InvalidOrderOperation('La orden no admite otra sesión.')
     if not order.stripe_price_id_snapshot or not order.stripe_product_id_snapshot:
@@ -98,6 +100,8 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
         provider_account_id=provider.account_id, request_idempotency_key=request_idempotency_key)
     with transaction.atomic():
         locked_order = Order.objects.select_for_update().get(pk=order_id)
+        if FinancialVerification.objects.filter(order_id=order_id, paid_at__isnull=False).exists():
+            raise CheckoutPending('Esta intención registra un pago en revisión; no se iniciará otro cobro.')
         locked_attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
         request, created = CheckoutRequest.objects.select_for_update().get_or_create(
             attempt=locked_attempt, defaults={'parameters_sha256': digest})
@@ -150,6 +154,8 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
         locked_order = Order.objects.select_for_update().get(pk=order_id)
         locked_attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
         request = CheckoutRequest.objects.select_for_update().get(pk=request.pk)
+        if FinancialVerification.objects.filter(order_id=order_id, paid_at__isnull=False).exists():
+            raise CheckoutPending('Esta intención registra un pago en revisión; no se iniciará otro cobro.')
         if locked_order.state not in (Order.State.CREATED, Order.State.AWAITING_PAYMENT):
             raise InvalidOrderOperation('La orden cambió durante Checkout.')
         if request.state == CheckoutRequest.State.BOUND:

@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}Estado del pedido | Método Productivo{% endblock %}
 {% block content %}<main class="interior-main"><h1>Estado de tu pedido</h1><p>Producto: {{ order.product_name_snapshot }}</p><p>Referencia: {{ order.public_id }}</p>
-{% if order.state == 'paid' %}<p>Pago TEST confirmado. Consulta el correo de entrega enviado a {{ order.buyer_email }}.</p>
+{% if order.state == 'paid' %}<p>Pago TEST confirmado. Consulta el correo de entrega registrado en Checkout.</p>
+{% elif observed_payment %}<p>El pago TEST está registrado, pero la entrega requiere revisión. No inicies otro cobro para este pedido; puedes consultar su estado más tarde.</p>
 {% elif cancelled %}<p>Saliste de Checkout. No se ha confirmado el pago. Puedes volver a la ficha del producto.</p>
 {% else %}<p>Estamos verificando el pago con Stripe TEST. Esta página no confirma el cobro; consulta de nuevo en unos momentos.</p>{% endif %}
 <a href="{% url 'store_detail' order.product.slug %}">Volver al producto</a>

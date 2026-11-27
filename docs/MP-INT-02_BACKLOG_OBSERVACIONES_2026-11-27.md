@@ -17,7 +17,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | Registrada |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | Registrada |
-| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Correo solicitado en ficha y nuevamente en Stripe; M, C | **Implementación parcial BL-01B.1 en laboratorio**; integración pública y aceptación pendientes |
+| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Doble captura observada en la versión operativa; M, C | **Implementación parcial BL-01B.2 en laboratorio**; aceptación pública pendiente |
 | OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | Registrada |
 | OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | Registrada |
 | OBS-15 | BL-02 / P1 | Mejora de coherencia | URL `estado=pendiente` tras confirmación; M | Registrada |
@@ -106,6 +106,8 @@ La aceptación específica comunicada por el promotor para OBS-01 y OBS-30 corre
 BL-01B.1 implementa únicamente persistencia, migración y guardas en `codex/bl01b1-identity-evidence`, proyecto Docker `mpbl01b1lab`. OBS-12 queda parcial: la ficha, el adaptador Stripe TEST y el conciliador operativo todavía no incorporan la nueva identidad. BL-01C continúa sin iniciar.
 
 **Revisión independiente de BL-01B.1:** se reprodujo que dos verificaciones de una misma operación con correos distintos podían eludir el control inicial ligado sólo a `verification_id` y conceder un derecho. La migración `0020` del laboratorio se corrigió para correlacionar orden, intento, cuenta, entorno, Session y PaymentIntent. Las pruebas PostgreSQL comprueban bloqueo previo, misma identidad permitida y contradicción posterior sin revocación. Se precisaron las excepciones esperadas en las pruebas. BL-01B.2 debe eliminar el auxiliar de inserción manual de identidad de las fixtures al integrar la obtención real del adaptador. El rol financiero consulta el código de resultado mediante `store_bl01_identity_result(uuid)` sin acceso directo a la tabla; web y `PUBLIC` permanecen excluidos. El aprovisionamiento repetido de roles conservó los permisos. **Riesgo residual para evaluación posterior:** el rol web tiene escritura ordinaria sobre `DeliveryDownloadAttempt`, con posible impacto sobre la integridad del consumo de descargas; no se modificó ese componente. OBS-12 sigue en implementación parcial, sin aceptación funcional.
+
+**BL-01B.2, sólo laboratorio:** la ficha y el POST de compra ya no solicitan correo; una intención previa ligada a sesión y producto aporta claves transaccionales estables. El adaptador y conciliador toman la dirección sólo de `customer_details.email` de la Session autenticada, registran evidencia durable antes de B-03D y retienen la entrega ante ausencia, invalidez, contradicción o discrepancia histórica. El servicio rechaza otro Checkout para una intención con pago observado. El auxiliar `reconcile()` ya no inserta evidencia manual. La vista pública diferencia pago observado con entrega retenida. OBS-12 continúa **en implementación parcial**, pendiente de BL-01B.3 y aceptación manual; se mantiene el riesgo residual de escritura web sobre `DeliveryDownloadAttempt` para evaluación de seguridad antes de producción.
 
 ## Seguimiento BL-01A — OBS-01 y OBS-30
 

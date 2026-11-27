@@ -1,7 +1,6 @@
 import os
 import uuid
 
-from django import forms
 from django.conf import settings
 from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -15,11 +14,7 @@ from store.order_services import InvalidOrderOperation, OrderConflict, create_or
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
-from .models import DigitalProduct, Order
-
-
-class CheckoutEmailForm(forms.Form):
-    email = forms.EmailField(label='Correo para recibir el acceso', max_length=254)
+from .models import DigitalProduct, FinancialVerification, Order
 
 
 def _ready(product):
@@ -34,9 +29,18 @@ def index(request):
 
 def detail(request, slug):
     product = get_object_or_404(DigitalProduct.live().select_related('image'), slug=slug)
+    intent = None
+    if _ready(product):
+        session_key = f'checkout_intent_{product.pk}'
+        intent = request.session.get(session_key)
+        if not isinstance(intent, dict) or intent.get('product_id') != product.pk:
+            intent = {'creation_key': str(uuid.uuid4()), 'operation_id': str(uuid.uuid4()),
+                      'request_key': str(uuid.uuid4()), 'product_id': product.pk}
+            request.session[session_key] = intent
     return render(request, 'store/detail.html', {
         'product': product,
         'show_test_checkout': _ready(product),
+        'checkout_intent': intent['creation_key'] if intent else None,
     })
 
 
@@ -46,25 +50,15 @@ def checkout(request, slug):
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
     if not _ready(product):
         return render(request, 'store/checkout_error.html', {'message': 'Este producto aún no está preparado para venta TEST.'}, status=409)
-    form = CheckoutEmailForm(request.POST)
-    if not form.is_valid():
-        return render(request, 'store/checkout_error.html', {'message': 'Indica un correo válido para la entrega.'}, status=400)
-    email = form.cleaned_data['email'].strip().lower()
     session_key = f'checkout_intent_{product.pk}'
     intention = request.session.get(session_key)
-    if intention and intention['email'] != email:
-        return render(request, 'store/checkout_error.html', {'message': 'Esta intención ya está asociada a otro correo. Termina o cancela la compra antes de iniciar otra.'}, status=409)
-    if not intention:
-        intention = {'creation_key': str(uuid.uuid4()), 'operation_id': str(uuid.uuid4()),
-                     'request_key': str(uuid.uuid4()), 'email': email}
-        request.session[session_key] = intention
+    if (not isinstance(intention, dict) or intention.get('product_id') != product.pk
+            or request.POST.get('intent') != intention.get('creation_key')
+            or not intention.get('operation_id') or not intention.get('request_key')):
+        return render(request, 'store/checkout_error.html',
+                      {'message': 'La intención de compra no corresponde a esta sesión y producto.'}, status=409)
     try:
         order = create_order(product_id=product.pk, creation_key=uuid.UUID(intention['creation_key']), environment='test')
-        if order.buyer_email and order.buyer_email != email:
-            raise OrderConflict('La intención corresponde a otro correo.')
-        if not order.buyer_email:
-            order.buyer_email = email
-            order.save(update_fields=['buyer_email', 'updated_at'])
         request.session['last_checkout_order'] = str(order.public_id)
         if order.state == Order.State.PAID:
             return redirect('store_result')
@@ -83,6 +77,12 @@ def restart_checkout(request, slug):
     if request.method != 'POST':
         return HttpResponse(status=405)
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
+    intention = request.session.get(f'checkout_intent_{product.pk}')
+    if isinstance(intention, dict) and intention.get('creation_key'):
+        order = Order.objects.filter(creation_key=intention.get('creation_key')).first()
+        if order and FinancialVerification.objects.filter(order=order, paid_at__isnull=False).exists():
+            return render(request, 'store/checkout_error.html',
+                          {'message': 'Esta compra ya registra un pago en revisión. Consulta su estado antes de iniciar otra.'}, status=409)
     request.session.pop(f'checkout_intent_{product.pk}', None)
     return redirect('store_detail', slug=slug)
 
@@ -91,7 +91,9 @@ def result(request):
     order = Order.objects.filter(public_id=request.session.get('last_checkout_order')).first()
     if not order:
         return redirect('store')
+    observed_payment = FinancialVerification.objects.filter(order=order, paid_at__isnull=False).exists()
     return render(request, 'store/result.html', {'order': order,
+        'observed_payment': observed_payment,
         'cancelled': request.GET.get('estado') == 'cancelado'})
 
 

@@ -23,18 +23,20 @@ from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from store.admin import DeliveryEntitlementAdmin
-from store.checkout_services import start_checkout
+from store.checkout_provider import SimulatedCheckoutProvider
+from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     ensure_access, recover_email, resolve_access, send_delivery_notice, stream_private_version)
 from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
-from store.financial_services import ReconciliationResult, reconcile_simulated_payment, reconcile_test_payment
+from store.financial_services import reconcile_simulated_payment, reconcile_test_payment
 from store.stripe_test_provider import StripeTestProvider
 from store.test_stripe_test_provider import Page
 from store.models import (CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt, DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
                           PaymentAttempt, PaymentProviderEvent)
 from store.test_checkout_sessions import checkout_fixture
 from store.test_webhook_evidence import CONFIG, event_body, signed
+from store.views import result as store_result_view
 from store.webhook_evidence import receive_authenticated_event
 
 
@@ -99,7 +101,8 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.provider = SimulatedFinancialProvider(account_id='acct_synthetic', environment='test',
             sessions={self.session_id: ProviderSession(self.session_id, 'acct_synthetic', 'test',
                 now - timedelta(minutes=1), 'complete', 'paid', 'payment', self.intent_id,
-                49900, 'MXN', str(self.order.public_id))},
+                49900, 'MXN', str(self.order.public_id),
+                customer_email=self.identity_email)},
             intents={self.intent_id: ProviderIntent(self.intent_id, 'acct_synthetic', 'test',
                 now - timedelta(minutes=1), 'succeeded', 'automatic', 49900, 49900, 'MXN')},
             lines={self.session_id: (ProviderLine('price_synthetic', 'prod_synthetic', 1, 49900, 'MXN'),)},
@@ -115,28 +118,22 @@ class FinancialConfirmationTests(TransactionTestCase):
 
     def reconcile(self, *, provider_event_id=None, finance=None):
         finance = finance or self.role_connection('mp_b03d_test_finance')
-        try:
-            return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
-                finance_connection=finance, provider_event_id=provider_event_id)
-        except psycopg.errors.RaiseException as exc:
-            if 'B-03D: confirmation requires reconciliation' not in str(exc):
-                raise
-            ready = FinancialVerification.objects.filter(order=self.order, state='ready').first()
-            if ready is None or CheckoutDeliveryIdentity.objects.filter(verification=ready).exists():
-                raise
-            self._record_identity(finance, ready, email=self.identity_email)
-            entitlement_id = self._confirm_identity(finance, ready)
-            return ReconciliationResult('applied', ready.pk, entitlement_id)
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], customer_email=self.identity_email)
+        return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance, provider_event_id=provider_event_id)
 
     def _ready_without_identity(self, finance):
-        # BL-01B.2 will record authenticated identity before attempting confirmation.
-        # Here the existing reconciler must fail closed while retaining payment facts.
-        with self.assertRaisesRegex(psycopg.errors.RaiseException,
-                                    'B-03D: confirmation requires reconciliation'):
-            reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
-                finance_connection=finance)
-        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
-        return FinancialVerification.objects.get(order=self.order, state='ready')
+        # Prueba SQL de bajo nivel: simula una READY histórica anterior a la evidencia.
+        with finance.cursor() as cursor:
+            cursor.execute("""SELECT public.store_b03d_record(
+              %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+              %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+              (str(uuid.uuid4()), self.order.pk, self.attempt_id, 'acct_synthetic',
+               'test', self.session_id, self.intent_id, 'evt_success', self.success_time,
+               self.order.amount_minor, 'MXN', self.order.stripe_price_id_snapshot,
+               self.order.stripe_product_id_snapshot, 1, 'ready', ''))
+            return FinancialVerification.objects.get(pk=cursor.fetchone()[0])
 
     def _record_identity(self, finance, verification, result='valid', email='lab@example.invalid'):
         with finance.cursor() as cursor:
@@ -186,6 +183,147 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(ensure_access(entitlement).pk, access.pk)
         self.assertEqual(DeliveryAccess.objects.filter(entitlement=entitlement).count(), 1)
         self.assertEqual(DeliveryEntitlementAdmin(DeliveryEntitlement, admin.site).completed_downloads(entitlement), 0)
+
+    def test_bl01_reconciler_records_checkout_identity_without_manual_insert(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.identity_email = '  Checkout@Example.invalid  '
+        result = self.reconcile(finance=finance)
+        self.assertEqual(result.state, 'applied')
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.buyer_email, 'checkout@example.invalid')
+        evidence = CheckoutDeliveryIdentity.objects.get(verification_id=result.verification_id)
+        self.assertEqual((evidence.email, evidence.result),
+                         ('checkout@example.invalid', 'valid'))
+        self.assertEqual(self.reconcile(finance=finance).entitlement_id, result.entitlement_id)
+        self.assertEqual(CheckoutDeliveryIdentity.objects.count(), 1)
+
+    def test_bl01_historical_ready_without_identity_is_requeried(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        ready = self._ready_without_identity(finance)
+        self.assertFalse(CheckoutDeliveryIdentity.objects.filter(verification=ready).exists())
+        result = self.reconcile(finance=finance)
+        self.assertEqual((result.state, result.verification_id), ('applied', ready.pk))
+        self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+            verification=ready, result='valid').count(), 1)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl01_absent_and_invalid_checkout_email_hold_observed_payment(self):
+        for email, reason in ((None, 'identity_absent'), ('not-an-email', 'identity_invalid')):
+            with self.subTest(reason=reason):
+                finance = self.role_connection('mp_b03d_test_finance')
+                self.provider.sessions[self.session_id] = replace(
+                    self.provider.sessions[self.session_id], customer_email=email)
+                result = reconcile_simulated_payment(order_id=self.order.pk,
+                    provider=self.provider, finance_connection=finance)
+                self.assertEqual((result.state, result.reason), ('review', reason))
+                self.assertEqual(FinancialVerification.objects.filter(
+                    order=self.order, state='review', reason_code=reason,
+                    paid_at__isnull=False).count(), 1)
+                self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+                    verification_id__in=FinancialVerification.objects.filter(order=self.order)
+                    .values('pk')).count(), 1)
+                self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+                browser_return = RequestFactory().get('/tienda/resultado/?estado=cancelado')
+                browser_return.session = {'last_checkout_order': str(self.order.public_id)}
+                message = store_result_view(browser_return).content.decode()
+                self.assertIn('pago TEST está registrado', message)
+                self.assertNotIn('No se ha confirmado el pago', message)
+                with self.assertRaisesRegex(CheckoutPending, 'pago en revisión'):
+                    start_checkout(order_id=self.order.pk, operation_id=self.operation,
+                        request_idempotency_key=self.key,
+                        provider=SimulatedCheckoutProvider(prices={},
+                            account_id='acct_synthetic', environment='test'),
+                        return_origin='https://example.invalid')
+                again = reconcile_simulated_payment(order_id=self.order.pk,
+                    provider=self.provider, finance_connection=finance)
+                self.assertEqual((again.state, again.verification_id),
+                                 ('review', result.verification_id))
+                self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+                    verification__order=self.order).count(), 1)
+                # Cada variante usa una nueva orden; la siguiente subprueba la crea abajo.
+                if reason == 'identity_absent':
+                    self._new_checkout_for_identity_case()
+
+    def _new_checkout_for_identity_case(self):
+        second_root = Path(self.temp.name) / 'identity-case-2'
+        second_root.mkdir()
+        second_settings = override_settings(PRIVATE_PRODUCT_ROOT=second_root)
+        second_settings.enable()
+        self.addCleanup(second_settings.disable)
+        self.product, self.version, self.order, checkout_provider, self.file = checkout_fixture(
+            second_root, f'identity-{uuid.uuid4().hex}')
+        self.operation = uuid.uuid4()
+        self.key = uuid.uuid4()
+        self.session_id = start_checkout(order_id=self.order.pk, operation_id=self.operation,
+            request_idempotency_key=self.key, provider=checkout_provider,
+            return_origin='https://example.invalid').session_id
+        self.attempt_id = PaymentAttempt.objects.get(order=self.order).pk
+        self.intent_id = f'pi_test_{uuid.uuid4().hex}'
+        self.provider.sessions = {self.session_id: replace(next(iter(self.provider.sessions.values())),
+            id=self.session_id, payment_intent_id=self.intent_id,
+            client_reference_id=str(self.order.public_id))}
+        self.provider.intents = {self.intent_id: replace(next(iter(self.provider.intents.values())),
+            id=self.intent_id)}
+        self.provider.lines = {self.session_id: (ProviderLine('price_synthetic',
+            'prod_synthetic', 1, 49900, 'MXN'),)}
+        self.provider.events = {'evt_success_second': ProviderEvent('evt_success_second',
+            'acct_synthetic', 'test', 'payment_intent.succeeded', self.intent_id,
+            self.success_time)}
+
+    def test_bl01_different_authenticated_session_observation_blocks_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        with patch('store.financial_services._file_status', return_value=(
+                'pending_delivery', 'file_temporarily_unavailable')):
+            first = self.reconcile(finance=finance)
+        self.assertEqual(first.state, 'pending_delivery')
+        self.identity_email = 'different@example.invalid'
+        second = self.reconcile(finance=finance)
+        self.assertEqual((second.state, second.reason), ('review', 'identity_conflict'))
+        self.assertEqual(FinancialVerification.objects.filter(order=self.order,
+            state='ready').count(), 1)
+        self.assertTrue(CheckoutDeliveryIdentity.objects.filter(result='conflict',
+            verification__order=self.order).exists())
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_concurrent_checkout_calls_cannot_recharge_observed_payment(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], customer_email=None)
+        self.assertEqual(reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).reason, 'identity_absent')
+        checkout_provider = SimulatedCheckoutProvider(prices={},
+            account_id='acct_synthetic', environment='test')
+        gate = Barrier(2)
+
+        def call(_):
+            gate.wait(timeout=5)
+            try:
+                start_checkout(order_id=self.order.pk, operation_id=self.operation,
+                    request_idempotency_key=self.key, provider=checkout_provider,
+                    return_origin='https://example.invalid')
+            except CheckoutPending as exc:
+                self.assertIn('pago en revisión', str(exc))
+                return 'blocked'
+            finally:
+                connections.close_all()
+            return 'unexpected_session'
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(call, range(2))), ['blocked', 'blocked'])
+        self.assertEqual(checkout_provider.create_calls, 0)
+        self.assertEqual(PaymentAttempt.objects.filter(order=self.order).count(), 1)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl01_late_authenticated_identity_conflict_keeps_applied_right(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        first = self.reconcile(finance=finance)
+        self.identity_email = 'later@example.invalid'
+        later = self.reconcile(finance=finance)
+        self.assertEqual((later.state, later.reason, later.entitlement_id),
+                         ('applied', 'identity_conflict', first.entitlement_id))
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+        self.assertTrue(CheckoutDeliveryIdentity.objects.filter(
+            verification_id=first.verification_id, result='conflict').exists())
 
     def test_bl01_admin_quota_and_availability_after_identity_grant(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -552,12 +690,17 @@ class FinancialConfirmationTests(TransactionTestCase):
             lines={second_session: (ProviderLine('price_synthetic', 'prod_synthetic', 1, 49900, 'MXN'),)},
             events={'evt_second': ProviderEvent('evt_second', 'acct_synthetic', 'test',
                 'payment_intent.succeeded', second_intent, now - timedelta(seconds=5))})
-        with override_settings(PRIVATE_PRODUCT_ROOT=second_directory):
-            with self.assertRaisesRegex(psycopg.errors.RaiseException,
-                                        'B-03D: confirmation requires reconciliation'):
-                reconcile_simulated_payment(order_id=second_order.pk, provider=second_provider,
-                    finance_connection=finance)
-        second = FinancialVerification.objects.get(order=second_order, state='ready')
+        second_attempt = PaymentAttempt.objects.get(order=second_order)
+        with finance.cursor() as cursor:
+            cursor.execute("""SELECT public.store_b03d_record(
+              %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+              %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+              (str(uuid.uuid4()), second_order.pk, second_attempt.pk, 'acct_synthetic',
+               'test', second_session, second_intent, 'evt_second',
+               now - timedelta(seconds=5), second_order.amount_minor, 'MXN',
+               second_order.stripe_price_id_snapshot,
+               second_order.stripe_product_id_snapshot, 1, 'ready', ''))
+            second = FinancialVerification.objects.get(pk=cursor.fetchone()[0])
         self.assertNotEqual((first.order_id, first.attempt_id, first.session_id),
                             (second.order_id, second.attempt_id, second.session_id))
         self._record_identity(finance, second)
@@ -748,6 +891,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             mode='payment', payment_intent=self.intent_id,
             amount_total=49900, currency='mxn', client_reference_id=str(self.order.public_id),
             total_details={'amount_discount': 0, 'amount_tax': 0, 'amount_shipping': 0},
+            customer_details={'email': 'sdk@example.invalid'},
             automatic_tax={'enabled': False}, payment_method_types=['card'],
             allow_promotion_codes=False, adaptive_pricing={'enabled': False})
         sdk.v1.payment_intents.retrieve.return_value = dict(
@@ -763,13 +907,6 @@ class FinancialConfirmationTests(TransactionTestCase):
             data={'object': {'id': self.intent_id}})])
         adapter = StripeTestProvider(client=sdk, account_id='acct_synthetic')
         finance = self.role_connection('mp_b03d_test_finance')
-        with self.assertRaises(psycopg.Error):
-            reconcile_test_payment(order_id=self.order.pk, provider=adapter,
-                finance_connection=finance)
-        ready = FinancialVerification.objects.get(order=self.order, state='ready')
-        # Provider identity extraction belongs to BL-01B.2; the restricted
-        # finance fixture supplies its durable observation for this contract.
-        self._record_identity(finance, ready)
         first = reconcile_test_payment(order_id=self.order.pk, provider=adapter,
             finance_connection=finance)
         second = reconcile_test_payment(order_id=self.order.pk, provider=adapter,
@@ -972,8 +1109,6 @@ class FinancialConfirmationTests(TransactionTestCase):
 
     def test_two_finance_connections_grant_only_once(self):
         finance = [self.role_connection('mp_b03d_test_finance') for _ in range(2)]
-        ready = self._ready_without_identity(finance[0])
-        self._record_identity(finance[0], ready)
         barrier = Barrier(2)
 
         def worker(finance_connection):
@@ -1034,10 +1169,21 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                 config = connection.settings_dict
                 with psycopg.connect(host=config['HOST'], port=config['PORT'], dbname=config['NAME'],
                     user=role, password=role_password, autocommit=True) as finance:
-                    result = reconcile_simulated_payment(order_id=order.pk, provider=provider,
-                        finance_connection=finance)
-                    self.assertEqual(result.state, 'applied')
-                    entitlement = DeliveryEntitlement.objects.get(pk=result.entitlement_id)
+                    historical_attempt = PaymentAttempt.objects.get(order=order)
+                    with finance.cursor() as cursor:
+                        cursor.execute("""SELECT public.store_b03d_record(
+                          %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
+                          %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
+                          (str(uuid.uuid4()), order.pk, historical_attempt.pk, 'acct_synthetic',
+                           'test', session_id, intent_id, 'evt_historical',
+                           now - timedelta(seconds=5), order.amount_minor, 'MXN',
+                           order.stripe_price_id_snapshot, order.stripe_product_id_snapshot,
+                           1, 'ready', ''))
+                        historical_verification_id = cursor.fetchone()[0]
+                        cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
+                                       (historical_verification_id,))
+                        historical_entitlement_id = cursor.fetchone()[0]
+                    entitlement = DeliveryEntitlement.objects.get(pk=historical_entitlement_id)
                     access = ensure_access(entitlement)
                     baseline = (order.buyer_email, order.amount_minor, order.stripe_price_id_snapshot,
                         order.file_revision_snapshot, order.file_sha256_snapshot,
@@ -1055,13 +1201,14 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                             provider=pending_checkout,
                             return_origin='https://example.invalid').session_id
                     pending_attempt = PaymentAttempt.objects.get(order=pending_order)
+                    pending_intent_id = f'pi_test_{uuid.uuid4().hex}'
                     with finance.cursor() as cursor:
                         cursor.execute("""SELECT public.store_b03d_record(
                           %s::uuid,%s::bigint,%s::bigint,NULL::bigint,%s,%s,%s,%s,%s,
                           %s::timestamptz,%s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
                           (str(uuid.uuid4()), pending_order.pk, pending_attempt.pk,
                            'acct_synthetic', 'test', pending_session,
-                           f'pi_test_{uuid.uuid4().hex}', 'evt_pending_historical',
+                           pending_intent_id, 'evt_pending_historical',
                            now - timedelta(seconds=5), pending_order.amount_minor, 'MXN',
                            pending_order.stripe_price_id_snapshot,
                            pending_order.stripe_product_id_snapshot, 1, 'ready', ''))
@@ -1085,13 +1232,32 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                                                     'B-03D: confirmation requires reconciliation'):
                             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
                                 (pending_verification_id,))
-                        cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
-                            (pending_verification_id, str(uuid.uuid4()), 'valid',
-                             'different@example.invalid'))
-                        with self.assertRaisesRegex(psycopg.errors.RaiseException,
-                                                    'B-03D: confirmation requires reconciliation'):
-                            cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
-                                (pending_verification_id,))
+                    pending_provider = SimulatedFinancialProvider(
+                        account_id='acct_synthetic', environment='test',
+                        sessions={pending_session: ProviderSession(pending_session,
+                            'acct_synthetic', 'test', now - timedelta(minutes=1),
+                            'complete', 'paid', 'payment', pending_intent_id,
+                            pending_order.amount_minor, 'MXN', str(pending_order.public_id),
+                            customer_email='different@example.invalid')},
+                        intents={pending_intent_id: ProviderIntent(pending_intent_id,
+                            'acct_synthetic', 'test', now - timedelta(minutes=1),
+                            'succeeded', 'automatic', pending_order.amount_minor,
+                            pending_order.amount_minor, 'MXN')},
+                        lines={pending_session: (ProviderLine(
+                            pending_order.stripe_price_id_snapshot,
+                            pending_order.stripe_product_id_snapshot, 1,
+                            pending_order.amount_minor, 'MXN'),)},
+                        events={'evt_pending_historical': ProviderEvent(
+                            'evt_pending_historical', 'acct_synthetic', 'test',
+                            'payment_intent.succeeded', pending_intent_id,
+                            now - timedelta(seconds=5))})
+                    with override_settings(PRIVATE_PRODUCT_ROOT=pending_directory):
+                        held = reconcile_simulated_payment(order_id=pending_order.pk,
+                            provider=pending_provider, finance_connection=finance)
+                    self.assertEqual((held.state, held.reason),
+                                     ('review', 'identity_mismatch'))
+                    self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+                        verification_id=pending_verification_id, result='valid').count(), 1)
                     self.assertEqual(Order.objects.get(pk=pending_order.pk).state,
                                      Order.State.AWAITING_PAYMENT)
                     self.assertEqual(Order.objects.get(pk=pending_order.pk).buyer_email,
