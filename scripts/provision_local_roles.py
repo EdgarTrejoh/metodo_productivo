@@ -39,6 +39,7 @@ with connection.cursor() as cursor:
         sql.Identifier(web_user)))
     cursor.execute("""SELECT tablename FROM pg_tables WHERE schemaname='public'
         AND tablename NOT IN ('store_financialverification', 'store_deliveryentitlement',
+            'store_checkoutdeliveryidentity',
             'store_orderauditevent', 'store_productfileselectionevent', 'django_migrations')""")
     writable = [row[0] for row in cursor.fetchall()]
     for table in writable:
@@ -47,8 +48,13 @@ with connection.cursor() as cursor:
     for table in ('store_orderauditevent', 'store_productfileselectionevent'):
         cursor.execute(sql.SQL('GRANT INSERT ON {} TO {}').format(
             sql.Identifier('public', table), sql.Identifier(web_user)))
-    cursor.execute(sql.SQL('REVOKE ALL ON store_financialverification, store_deliveryentitlement FROM {}').format(
+    cursor.execute(sql.SQL(
+        'REVOKE ALL ON store_financialverification, store_deliveryentitlement FROM {}').format(
         sql.Identifier(web_user)))
+    cursor.execute("SELECT to_regclass('public.store_checkoutdeliveryidentity') IS NOT NULL")
+    if cursor.fetchone()[0]:
+        cursor.execute(sql.SQL('REVOKE ALL ON store_checkoutdeliveryidentity FROM {}').format(
+            sql.Identifier(web_user)))
     cursor.execute(sql.SQL('GRANT SELECT ON store_financialverification, store_deliveryentitlement TO {}').format(
         sql.Identifier(web_user)))
     cursor.execute(sql.SQL('REVOKE CREATE ON SCHEMA public FROM {}').format(sql.Identifier(web_user)))

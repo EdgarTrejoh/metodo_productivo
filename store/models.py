@@ -531,6 +531,58 @@ class FinancialVerification(models.Model):
         raise ValidationError('La verificación financiera es persistente.')
 
 
+class CheckoutDeliveryIdentityQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError('La evidencia de identidad es inmutable.')
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError('La evidencia de identidad es inmutable.')
+
+    def bulk_create(self, objs, *args, **kwargs):
+        raise ValidationError('La evidencia de identidad requiere la operación restringida.')
+
+    def delete(self):
+        raise ValidationError('La evidencia de identidad no puede eliminarse.')
+
+
+class CheckoutDeliveryIdentity(models.Model):
+    """Observación mínima de identidad; la correlación vive en la verificación."""
+
+    class Result(models.TextChoices):
+        VALID = 'valid', 'Válida'
+        ABSENT = 'absent', 'Ausente'
+        INVALID = 'invalid', 'Inválida'
+        CONFLICT = 'conflict', 'Contradictoria'
+
+    verification = models.ForeignKey(FinancialVerification, on_delete=models.PROTECT,
+        related_name='delivery_identities')
+    observation_key = models.UUIDField(unique=True, editable=False)
+    email = models.EmailField(blank=True)
+    source = models.CharField(max_length=48, default='stripe_session_customer_details')
+    result = models.CharField(max_length=8, choices=Result.choices)
+    observed_at = models.DateTimeField()
+    objects = CheckoutDeliveryIdentityQuerySet.as_manager()
+
+    class Meta:
+        indexes = [models.Index(fields=['verification', 'observed_at'],
+            name='store_id_verif_seen_idx')]
+        constraints = [
+            models.CheckConstraint(condition=Q(result__in=['valid', 'absent', 'invalid', 'conflict']),
+                name='store_identity_result'),
+            models.CheckConstraint(condition=Q(source='stripe_session_customer_details'),
+                name='store_identity_source'),
+            models.CheckConstraint(condition=(Q(result__in=['valid', 'conflict']) & ~Q(email='')) |
+                (Q(result__in=['absent', 'invalid']) & Q(email='')),
+                name='store_identity_email_shape'),
+        ]
+
+    def save(self, *args, **kwargs):
+        raise ValidationError('La evidencia de identidad requiere la operación restringida.')
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('La evidencia de identidad es inmutable.')
+
+
 class OrderAuditEvent(models.Model):
     class Actor(models.TextChoices):
         SYSTEM = 'system', 'Sistema'
