@@ -1,5 +1,15 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## BL-02A.4 — Implementación aislada de excepciones (3 de diciembre de 2026)
+
+**Decisiones autorizadas:** D-BL02-09 (investigación individual y reserva selectiva), D-BL02-10 (resolución expresa de contradicciones subsanables), D-BL02-11 (incidencias posteriores a la concesión), D-BL02-12 (evento tardío corroborado) y D-BL02-13 (migración aditiva 0023). Se implementaron exclusivamente en `mpbl01b1lab`; no se activaron en 8777/8778. Las órdenes 5/6 y los eventos históricos 19/30/36/38 no se modificaron.
+
+**Estado:** OBS-02, OBS-29 y OBS-34 implementadas parcialmente en laboratorio, pendientes de revisión independiente, activación controlada y aceptación funcional. RI-A05 se atiende mediante clasificación y resolución financiera restringida que conserva la revisión original; RI-A06 registra incidencias posconcesión sin revocar; RI-A07 distingue `corroborated` de `applied`. Los eventos sin correlación exacta permanecen investigables sin asociación forzada.
+
+**Evidencia focalizada:** 87/87 pruebas PostgreSQL, salida 0, archivo `C:\Users\edgat\AppData\Local\Temp\BL02A4_FOCAL_V2_2026-12-03.txt`, SHA-256 `E94599C9EE17B33A4EB86392FAD9AE9E95DAD8180657061B0B8E88212109D64A`. La primera ejecución de 87 pruebas falló por permisos de fixture tras restaurar migraciones y una expectativa obsoleta del código de revisión; su evidencia se conserva por separado. El aprovisionamiento final en el laboratorio concede al rol web sólo SELECT/INSERT sobre la solicitud y SELECT sobre observaciones; no concede EXECUTE de funciones financieras a web ni PUBLIC.
+
+**Activación futura:** antes de iniciar el conciliador con 0022/0023 en el entorno integrado, realizar respaldo restaurable, pausa de escrituras y reserva selectiva de cualquier operación que requiera aceptación controlada, incluida la orden 6, mediante el mecanismo general. Investigarla individualmente sin nueva sesión ni cobro; examinar evidencia nueva y revisión histórica, resolver únicamente contradicciones subsanables con rol financiero y trazabilidad, liberar la reserva sólo tras autorización, confirmar una vez y comprobar derecho, `paid_at` histórico y vigencia de 336 horas. No se realizó ninguna de estas acciones ahora. Permanecen pendientes la atribución exacta entre entornos de eventos 19/30/36/38, las políticas comerciales de reembolso/disputa y la aceptación operativa.
+
 ## BL-02A.4 — Diseño de operación de excepciones (3 de diciembre de 2026)
 
 **Base inspeccionada:** laboratorio `ab970d7a62734ea175dd9ac24f57a45bb280e704`, rama `codex/bl01b1-identity-evidence`; base integrada `65961aa2`. Árbol funcional limpio; permanece únicamente el diff local no versionado `BL01B_REVISION.diff`. La revisión independiente de `BL02A3_RI_V2_REVISION.diff` fue favorable para continuar en aislamiento: SHA-256 coincidente, 41,581 bytes, 609 líneas, seis archivos, RI-A01 a RI-A04 corregidos, sin migración adicional y con guardas y pruebas conservadas. Este dictamen no acredita activación ni aceptación de OBS-02.

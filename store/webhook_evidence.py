@@ -130,6 +130,9 @@ def _classification(record):
         return order, attempt, 'order_mismatch'
     if record.claimed_operation_id and record.claimed_operation_id != attempt.operation_id:
         return order, attempt, 'operation_mismatch'
+    if (record.claimed_payment_intent_id and attempt.payment_intent_id
+            and record.claimed_payment_intent_id != attempt.payment_intent_id):
+        return order, attempt, 'payment_intent_mismatch'
     if record.claimed_amount_minor is not None and record.claimed_amount_minor != order.amount_minor:
         return order, attempt, 'amount_mismatch'
     if record.claimed_currency and record.claimed_currency != order.currency:
@@ -141,13 +144,15 @@ def _classification(record):
     if not request or request.state != CheckoutRequest.State.BOUND:
         return order, attempt, 'await_session_binding'
     if record.event_type == 'checkout.session.completed' and record.claimed_payment_status != 'paid':
+        if order.state == Order.State.PAID:
+            return order, attempt, 'payment_status_mismatch'
         return order, attempt, 'payment_pending'
     return order, attempt, 'provider_requery_required'
 
 
 CONTRADICTIONS = frozenset({'account_or_environment_mismatch', 'order_mismatch',
     'operation_mismatch', 'amount_mismatch', 'currency_mismatch', 'session_mismatch',
-    'event_payload_conflict'})
+    'event_payload_conflict', 'payment_intent_mismatch', 'payment_status_mismatch'})
 
 
 def receive_authenticated_event(raw_body, signature_header, config):

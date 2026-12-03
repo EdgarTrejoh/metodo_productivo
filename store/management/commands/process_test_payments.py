@@ -7,11 +7,16 @@ import psycopg
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
+from django.db.models import Q
+from django.utils import timezone
+from datetime import timedelta
 
 from store.delivery_services import (drain_recovery_outbox, ensure_access,
                                      send_delivery_notice)
 from store.financial_services import reconcile_test_payment
-from store.models import CheckoutRequest, DeliveryEntitlement, Order, PaymentProviderEvent
+from store.financial_investigations import process_investigation
+from store.models import (CheckoutRequest, DeliveryEntitlement, FinancialInvestigation,
+                          Order, PaymentProviderEvent)
 from store.stripe_test_provider import StripeTestProvider
 
 
@@ -50,16 +55,30 @@ class Command(BaseCommand):
             finance.close()
 
     def _cycle(self, provider, finance):
+        cutoff = timezone.now() - timedelta(minutes=1)
+        cases = FinancialInvestigation.objects.filter(kind='investigate').filter(
+            Q(state='requested') | Q(state='pending', claimed_at__lt=cutoff) |
+            Q(state='claimed', lease_until__lt=timezone.now())).order_by('pk')[:20]
+        for case_id in cases.values_list('pk', flat=True):
+            try:
+                process_investigation(case_id, provider=provider, finance_connection=finance)
+            except Exception as exc:
+                self.stderr.write('test_investigation_error=' + type(exc).__name__)
+                finance.rollback()
         candidates = {}
         events = PaymentProviderEvent.objects.filter(
             environment='test', state=PaymentProviderEvent.State.PENDING,
             event_type__in=('checkout.session.completed', 'checkout.session.async_payment_succeeded'),
-            order__isnull=False).order_by('pk')[:20]
+            order__isnull=False).exclude(order__financial_investigations__kind='hold',
+                order__financial_investigations__hold_active=True).order_by('pk')[:20]
         for event in events:
             candidates[event.order_id] = event.pk
         requests = CheckoutRequest.objects.filter(
             state=CheckoutRequest.State.BOUND, attempt__order__state=Order.State.AWAITING_PAYMENT,
-            attempt__order__environment='test').select_related('attempt').order_by('pk')[:20]
+            attempt__order__environment='test').exclude(
+                attempt__order__financial_investigations__kind='hold',
+                attempt__order__financial_investigations__hold_active=True
+            ).select_related('attempt').order_by('pk')[:20]
         for item in requests:
             candidates.setdefault(item.attempt.order_id, None)
         applied = 0

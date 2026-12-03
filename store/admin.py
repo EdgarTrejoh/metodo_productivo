@@ -1,6 +1,10 @@
+import uuid
+
 from django.contrib import admin
 from django import forms
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
@@ -8,10 +12,12 @@ from django.urls import path
 from django.utils import timezone
 
 from .delivery_services import active_reservation_cutoff, download_counts
+from .financial_exception_codes import classify_exception
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
-    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialVerification,
+    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
+    FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
 
 
@@ -147,9 +153,152 @@ class PaymentProviderEventAdmin(StoreReadOnlyAdmin):
 
 
 class FinancialVerificationAdmin(StoreReadOnlyAdmin):
-    list_display = ('order', 'state', 'reason_code', 'paid_at', 'checked_at', 'applied_at')
+    list_display = ('order', 'state', 'reason_code', 'exception_category',
+                    'paid_at', 'checked_at', 'applied_at')
     list_filter = ('state', 'environment', 'checked_at')
     search_fields = ('session_id', 'payment_intent_id', 'order__buyer_email')
+
+    @admin.display(description='Clasificación')
+    def exception_category(self, obj):
+        return classify_exception(obj.reason_code) if obj.reason_code else '—'
+
+
+class FinancialInvestigationAdminForm(forms.ModelForm):
+    request_key = forms.UUIDField(widget=forms.HiddenInput)
+    kind = forms.ChoiceField(label='Operación', choices=[
+        (FinancialInvestigation.Kind.INVESTIGATE, 'Investigar'),
+        (FinancialInvestigation.Kind.HOLD, 'Reservar'),
+    ])
+    reason_code = forms.ChoiceField(label='Motivo', choices=[
+        ('operator_review', 'Revisión individual'),
+        ('historical_hold', 'Reserva para aceptación controlada'),
+        ('event_origin', 'Origen de evento no correlacionado'),
+    ])
+
+    class Meta:
+        model = FinancialInvestigation
+        fields = ('kind', 'order', 'provider_event', 'reason_code', 'request_key')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.is_bound:
+            self.fields['request_key'].initial = uuid.uuid4()
+
+    def clean(self):
+        values = super().clean()
+        kind = values.get('kind')
+        order = values.get('order')
+        event = values.get('provider_event')
+        if kind not in (FinancialInvestigation.Kind.INVESTIGATE,
+                        FinancialInvestigation.Kind.HOLD):
+            raise forms.ValidationError('Sólo se permiten solicitudes de investigación o reserva.')
+        if (kind == FinancialInvestigation.Kind.HOLD and (not order or event)) or (
+                kind == FinancialInvestigation.Kind.INVESTIGATE and bool(order) == bool(event)):
+            raise forms.ValidationError('Selecciona una orden o un evento exacto.')
+        return values
+
+    def validate_unique(self):
+        # The database key identifies a repeated POST; save_model returns its
+        # existing row after verifying the same target and reason.
+        return
+
+
+class FinancialInvestigationAdmin(admin.ModelAdmin):
+    form = FinancialInvestigationAdminForm
+    actions = None
+    list_display = ('id', 'kind', 'order', 'attempt_reference', 'session_reference',
+                    'provider_event', 'state', 'reason_code', 'exception_category',
+                    'result_code', 'hold_active', 'requested_at', 'finished_at')
+    list_filter = ('kind', 'state', 'hold_active', 'requested_at')
+    search_fields = ('order__public_id', 'provider_event__external_event_id')
+    readonly_fields = ('request_key', 'state', 'result_code', 'hold_active',
+                       'requested_by', 'requested_at', 'claimed_at', 'lease_until',
+                       'finished_at', 'retry_count', 'original_verification',
+                       'result_verification')
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is None:
+            return tuple(field for field in self.readonly_fields if field != 'request_key')
+        return self.readonly_fields
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            'order', 'provider_event__attempt').prefetch_related('order__payment_attempts')
+
+    def _attempt(self, obj):
+        if obj.provider_event_id and obj.provider_event.attempt_id:
+            return obj.provider_event.attempt
+        if obj.order_id:
+            return max(obj.order.payment_attempts.all(),
+                       key=lambda attempt: attempt.attempt_number, default=None)
+        return None
+
+    @admin.display(description='Intento')
+    def attempt_reference(self, obj):
+        attempt = self._attempt(obj)
+        return attempt.pk if attempt else '—'
+
+    @admin.display(description='Checkout Session')
+    def session_reference(self, obj):
+        attempt = self._attempt(obj)
+        return (attempt.checkout_session_id if attempt else
+                obj.provider_event.external_object_id if obj.provider_event_id else '—')
+
+    @admin.display(description='Clasificación')
+    def exception_category(self, obj):
+        return classify_exception(obj.result_code or obj.reason_code,
+                                  after_grant=obj.kind == FinancialInvestigation.Kind.INCIDENT)
+
+    def has_add_permission(self, request):
+        return request.user.has_perm('store.request_financial_investigation')
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm('store.view_financialinvestigation')
+
+    def save_model(self, request, obj, form, change):
+        if change or not self.has_add_permission(request):
+            raise PermissionDenied('No se permite modificar investigaciones.')
+        if obj.kind == FinancialInvestigation.Kind.HOLD and not request.user.has_perm(
+                'store.reserve_financial_operation'):
+            raise PermissionDenied('La reserva requiere permiso específico.')
+        obj.request_key = form.cleaned_data['request_key']
+        obj.requested_by = request.user
+        obj.state = FinancialInvestigation.State.REQUESTED
+        obj.hold_active = obj.kind == FinancialInvestigation.Kind.HOLD
+        try:
+            with transaction.atomic():
+                super().save_model(request, obj, form, change)
+        except IntegrityError:
+            matching = FinancialInvestigation.objects.filter(
+                request_key=obj.request_key, kind=obj.kind, order=obj.order,
+                provider_event=obj.provider_event, reason_code=obj.reason_code).first()
+            if matching is None and obj.kind == FinancialInvestigation.Kind.HOLD:
+                matching = FinancialInvestigation.objects.filter(
+                    kind='hold', order=obj.order, hold_active=True).first()
+            if matching is None and obj.kind == FinancialInvestigation.Kind.INVESTIGATE:
+                matching = FinancialInvestigation.objects.filter(
+                    kind='investigate', order=obj.order,
+                    provider_event=obj.provider_event, reason_code=obj.reason_code,
+                    state__in=('requested', 'claimed', 'pending')).first()
+            if matching is None:
+                raise PermissionDenied('La solicitud entra en conflicto con otra operación.')
+            obj.pk = matching.pk
+
+
+class FinancialInvestigationObservationAdmin(StoreReadOnlyAdmin):
+    list_display = ('investigation', 'attempt_number', 'state', 'result_code',
+                    'verification', 'observed_at')
+    list_filter = ('state', 'observed_at')
+    search_fields = ('investigation__request_key', 'investigation__order__public_id')
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('investigation', 'verification')
 
 
 class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):

@@ -411,6 +411,7 @@ class PaymentProviderEvent(models.Model):
         PENDING = 'pending_reconciliation', 'Pendiente de conciliación'
         CONTRADICTION = 'contradiction', 'Contradicción'
         APPLIED = 'applied', 'Aplicado por incremento posterior'
+        CORROBORATED = 'corroborated', 'Corroboración posterior'
 
     provider = models.CharField(max_length=16, default='stripe')
     provider_account_id = models.CharField(max_length=100)
@@ -448,7 +449,7 @@ class PaymentProviderEvent(models.Model):
             models.UniqueConstraint(fields=['provider', 'provider_account_id', 'environment', 'external_event_id'], name='store_provider_event_identity_unique'),
             models.CheckConstraint(condition=Q(provider='stripe'), name='store_provider_event_stripe_only'),
             models.CheckConstraint(condition=Q(environment__in=['test', 'live']), name='store_provider_event_environment'),
-            models.CheckConstraint(condition=Q(state__in=['verified', 'pending_reconciliation', 'contradiction', 'applied']), name='store_provider_event_state'),
+            models.CheckConstraint(condition=Q(state__in=['verified', 'pending_reconciliation', 'contradiction', 'applied', 'corroborated']), name='store_provider_event_state'),
         ]
         indexes = [models.Index(fields=['state', 'received_at'], name='store_event_state_received_idx')]
 
@@ -547,6 +548,90 @@ class FinancialVerification(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError('La verificación financiera es persistente.')
+
+
+class FinancialInvestigation(models.Model):
+    """Solicitud y resultado operativo; nunca es una autorización de pago."""
+
+    class Kind(models.TextChoices):
+        INVESTIGATE = 'investigate', 'Investigar'
+        HOLD = 'hold', 'Reservar'
+        RESOLUTION = 'resolution', 'Resolución financiera'
+        INCIDENT = 'incident', 'Incidencia posterior'
+
+    class State(models.TextChoices):
+        REQUESTED = 'requested', 'Solicitada'
+        CLAIMED = 'claimed', 'En investigación'
+        PENDING = 'pending', 'Evidencia pendiente'
+        REVIEW = 'review', 'Revisión necesaria'
+        COMPLETED = 'completed', 'Concluida'
+
+    request_key = models.UUIDField(unique=True)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    state = models.CharField(max_length=12, choices=State.choices, default=State.REQUESTED)
+    order = models.ForeignKey('Order', null=True, blank=True, on_delete=models.PROTECT,
+                              related_name='financial_investigations')
+    provider_event = models.ForeignKey('PaymentProviderEvent', null=True, blank=True,
+                                       on_delete=models.PROTECT, related_name='investigations')
+    original_verification = models.ForeignKey('FinancialVerification', null=True, blank=True,
+                                              on_delete=models.PROTECT, related_name='investigated_as_original')
+    result_verification = models.ForeignKey('FinancialVerification', null=True, blank=True,
+                                            on_delete=models.PROTECT, related_name='investigated_as_result')
+    requested_by = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name='financial_investigations')
+    reason_code = models.CharField(max_length=80)
+    result_code = models.CharField(max_length=80, blank=True)
+    hold_active = models.BooleanField(default=False)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    retry_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        permissions = [
+            ('request_financial_investigation', 'Puede solicitar una investigación financiera'),
+            ('reserve_financial_operation', 'Puede reservar una operación financiera'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(kind='hold', order__isnull=False, provider_event__isnull=True) |
+                           Q(kind='resolution', order__isnull=False, provider_event__isnull=True,
+                             original_verification__isnull=False, result_verification__isnull=False) |
+                           (Q(kind='investigate') &
+                            ((Q(order__isnull=False) & Q(provider_event__isnull=True)) |
+                             (Q(order__isnull=True) & Q(provider_event__isnull=False)))) |
+                           Q(kind='incident', order__isnull=False)),
+                name='store_fin_investigation_target'),
+            models.UniqueConstraint(fields=['order'], condition=Q(kind='hold', hold_active=True),
+                                    name='store_fin_one_active_hold'),
+            models.UniqueConstraint(fields=['order', 'reason_code'],
+                condition=Q(kind='investigate', order__isnull=False,
+                            state__in=['requested', 'claimed', 'pending']),
+                name='store_fin_one_open_order_investigation'),
+            models.UniqueConstraint(fields=['provider_event', 'reason_code'],
+                condition=Q(kind='investigate', provider_event__isnull=False,
+                            state__in=['requested', 'claimed', 'pending']),
+                name='store_fin_one_open_event_investigation'),
+        ]
+        indexes = [models.Index(fields=['state', 'requested_at'], name='store_fin_inv_queue_idx')]
+
+
+class FinancialInvestigationObservation(models.Model):
+    """Append-only history of each restricted investigation attempt."""
+
+    investigation = models.ForeignKey(FinancialInvestigation, on_delete=models.PROTECT,
+                                      related_name='observations')
+    attempt_number = models.PositiveIntegerField()
+    state = models.CharField(max_length=12, choices=FinancialInvestigation.State.choices)
+    result_code = models.CharField(max_length=80)
+    verification = models.ForeignKey(FinancialVerification, null=True, blank=True,
+                                     on_delete=models.PROTECT, related_name='investigation_observations')
+    observed_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['investigation', 'attempt_number'],
+                                               name='store_fin_one_observation_attempt')]
 
 
 class CheckoutDeliveryIdentityQuerySet(models.QuerySet):

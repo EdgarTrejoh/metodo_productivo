@@ -76,6 +76,24 @@ def _record_identity(finance_connection, verification_id, email):
     return evaluated
 
 
+def _record_postgrant_incident(finance_connection, verification, reason,
+                               *, provider_event_id=None, observation=''):
+    """Conserva un código saneado; nunca modifica la concesión histórica."""
+    key = uuid.uuid5(uuid.NAMESPACE_URL,
+        f'bl02-postgrant|{verification.pk}|{provider_event_id or "periodic"}|'
+        f'{reason}|{observation}')
+    try:
+        with finance_connection.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl02_record_incident('
+                           '%s::bigint,%s::bigint,%s::bigint,%s::uuid,%s)',
+                           (verification.order_id, verification.pk, provider_event_id,
+                            str(key), reason))
+        finance_connection.commit()
+    except Exception:
+        finance_connection.rollback()
+        raise
+
+
 def _provider_facts(order, attempt, request, provider):
     if provider.account_id != attempt.provider_account_id or provider.environment != 'test':
         raise FinancialConflict('provider_account_or_environment')
@@ -295,7 +313,19 @@ def reconcile_test_payment(*, order_id, provider, finance_connection, provider_e
         finance_connection=finance_connection, provider_event_id=provider_event_id)
 
 
-def _reconcile_payment(*, order_id, provider, finance_connection, provider_event_id=None):
+def investigate_test_payment(*, order_id, provider, finance_connection,
+                             provider_event_id=None):
+    """Reconsulta y conserva evidencia, sin invocar la concesión B-03D."""
+    from store.stripe_test_provider import StripeTestProvider
+    if type(provider) is not StripeTestProvider or not settings.STRIPE_TEST_ADAPTER_ENABLED:
+        raise FinancialConflict('stripe_test_provider_disabled')
+    return _reconcile_payment(order_id=order_id, provider=provider,
+        finance_connection=finance_connection, provider_event_id=provider_event_id,
+        allow_confirmation=False)
+
+
+def _reconcile_payment(*, order_id, provider, finance_connection, provider_event_id=None,
+                       allow_confirmation=True):
     """Consulta sin bloqueo de BD; la función SQL revalida y concede atómicamente.
 
     finance_connection es una conexión psycopg autenticada con un login distinto
@@ -308,20 +338,31 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         entitlement = DeliveryEntitlement.objects.get(order=order)
         verification = FinancialVerification.objects.get(order=order, state='applied')
         postgrant_issue = ''
-        if verification.capture_method == 'automatic_async':
+        checked_facts = False
+        if verification.capture_method == 'automatic_async' or provider_event_id is not None:
             attempt = PaymentAttempt.objects.get(pk=verification.attempt_id)
             request = CheckoutRequest.objects.get(attempt=attempt)
+            checked_charge = None
+            checked_event = None
             try:
                 checked_session, checked_intent, checked_line, checked_event, issue, checked_charge = (
                     _provider_facts(order, attempt, request, provider))
-            except (ProviderUnavailable, FinancialConflict, KeyError, ValueError):
-                checked_charge = None
-            if checked_charge is not None and checked_event is not None:
+                checked_facts = True
+            except ProviderUnavailable:
+                postgrant_issue = 'provider_unavailable'
+            except FinancialConflict as exc:
+                postgrant_issue = str(exc)
+            except KeyError:
+                postgrant_issue = 'provider_object_missing'
+            except ValueError:
+                postgrant_issue = 'provider_response_invalid'
+            if checked_facts and checked_event is not None and (
+                    verification.capture_method != 'automatic_async' or checked_charge is not None):
                 postgrant_issue = issue or (
                     '' if _same_ready_facts(verification, order, attempt, checked_session,
                                             checked_intent, checked_event, checked_charge)
                     else 'capture_evidence_changed')
-                if postgrant_issue:
+                if postgrant_issue and checked_charge is not None:
                     key = uuid.uuid5(uuid.NAMESPACE_URL,
                         f'b03d-postgrant|{verification.pk}|{checked_charge.id}|'
                         f'{checked_charge.payment_intent_id}|{checked_charge.account_id}|'
@@ -340,6 +381,14 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                     except Exception:
                         finance_connection.rollback()
                         raise
+            elif checked_facts:
+                postgrant_issue = issue or 'postgrant_evidence_incomplete'
+            if postgrant_issue:
+                observation = (f'{checked_charge.id}|{checked_charge.amount_captured}|'
+                               f'{checked_charge.amount_refunded}|{checked_charge.disputed}'
+                               if checked_charge else '')
+                _record_postgrant_incident(finance_connection, verification, postgrant_issue,
+                    provider_event_id=provider_event_id, observation=observation)
         # Una observación posterior se conserva, sin revocar una concesión aplicada.
         try:
             session = provider.get_session(verification.session_id)
@@ -361,6 +410,16 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
             if cursor.fetchone()[0] != entitlement.pk:
                 raise FinancialConflict('applied_entitlement_mismatch')
         finance_connection.commit()
+        if provider_event_id is not None and not postgrant_issue and checked_facts:
+            try:
+                with finance_connection.cursor() as cursor:
+                    cursor.execute('SELECT public.store_bl02_corrob_event(%s::bigint,%s::bigint)',
+                                   (provider_event_id, verification.pk))
+                    cursor.fetchone()
+                finance_connection.commit()
+            except Exception:
+                finance_connection.rollback()
+                raise
         return ReconciliationResult('applied', verification.pk, entitlement.pk,
                                     'identity_conflict' if identity_result == 'conflict'
                                     else postgrant_issue)
@@ -492,6 +551,8 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         return ReconciliationResult('review', verification_id, reason=reason)
     if reason:
         return ReconciliationResult('pending_delivery', verification_id, reason=reason)
+    if not allow_confirmation:
+        return ReconciliationResult('ready', verification_id)
     try:
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification_id,))
@@ -499,6 +560,9 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         finance_connection.commit()
     except psycopg.errors.RaiseException as exc:
         finance_connection.rollback()
+        if 'BL-02: financial operation reserved' in str(exc):
+            return ReconciliationResult('pending_delivery', verification_id,
+                                        reason='financial_operation_reserved')
         if 'B-03D: financial contradiction requires review' in str(exc):
             return ReconciliationResult('review', verification_id,
                                         reason='financial_conflict')

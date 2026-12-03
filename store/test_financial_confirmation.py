@@ -14,6 +14,7 @@ import psycopg
 from psycopg import sql
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core import mail
 from django.core.management import call_command
 from django.db import ProgrammingError, connection, connections
@@ -23,19 +24,24 @@ from django.utils import timezone
 from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from store.admin import DeliveryEntitlementAdmin
+from store.admin import DeliveryEntitlementAdmin, FinancialInvestigationAdmin
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     drain_recovery_outbox, ensure_access, recover_email, resolve_access,
     send_delivery_notice, stream_private_version)
 from store.financial_provider import (ProviderCharge, ProviderEvidenceIncomplete,
+                                      ProviderUnavailable,
                                       ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
-from store.financial_services import _identity_value, reconcile_simulated_payment, reconcile_test_payment
+from store.financial_services import (_identity_value, _reconcile_payment,
+                                      reconcile_simulated_payment, reconcile_test_payment)
+from store.financial_investigations import process_investigation
 from store.stripe_test_provider import StripeTestProvider
 from store.test_stripe_test_provider import Page
-from store.models import (CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt, DeliveryEntitlement, FinancialVerification, Order, OrderAuditEvent,
+from store.models import (CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt,
+                          DeliveryEntitlement, FinancialInvestigation,
+                          FinancialInvestigationObservation, FinancialVerification, Order, OrderAuditEvent,
                           PaymentAttempt, PaymentProviderEvent)
 from store.order_services import create_order
 from store.test_checkout_sessions import checkout_fixture
@@ -53,10 +59,11 @@ class FinancialConfirmationTests(TransactionTestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
-                           "'0021_recovery_outbox', '0022_async_capture_evidence') ORDER BY name")
+                           "'0021_recovery_outbox', '0022_async_capture_evidence', "
+                           "'0023_financial_investigation') ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
                 '0020_checkout_delivery_identity', '0021_recovery_outbox',
-                '0022_async_capture_evidence'])
+                '0022_async_capture_evidence', '0023_financial_investigation'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
                            "WHERE table_schema='public' "
                            "AND table_name='store_deliveryrecoveryrequest' "
@@ -69,12 +76,17 @@ class FinancialConfirmationTests(TransactionTestCase):
                            "AND table_name='store_financialverification' "
                            "AND column_name='charge_amount_captured'")
             self.assertEqual(cursor.fetchone(), ('charge_amount_captured',))
+            cursor.execute("SELECT to_regclass('public.store_financialinvestigation')")
+            self.assertIsNotNone(cursor.fetchone()[0])
+            cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
+            self.assertIsNotNone(cursor.fetchone()[0])
 
     def assert_partially_reverted_recovery_schema(self):
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
-                           "'0021_recovery_outbox', '0022_async_capture_evidence') ORDER BY name")
+                           "'0021_recovery_outbox', '0022_async_capture_evidence', "
+                           "'0023_financial_investigation') ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
                 '0020_checkout_delivery_identity'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
@@ -113,6 +125,9 @@ class FinancialConfirmationTests(TransactionTestCase):
               GRANT USAGE, SELECT ON SEQUENCE public.store_deliveryaccess_id_seq
                 TO mp_b03d_test_web;
               GRANT INSERT ON public.store_deliveryentitlement TO mp_b03d_test_web;
+              GRANT SELECT, INSERT ON public.store_financialinvestigation TO mp_b03d_test_web;
+              GRANT USAGE, SELECT ON SEQUENCE public.store_financialinvestigation_id_seq
+                TO mp_b03d_test_web;
             """)
             for role, password in cls.role_passwords.items():
                 cursor.execute(sql.SQL('ALTER ROLE {} LOGIN PASSWORD {}').format(
@@ -121,6 +136,12 @@ class FinancialConfirmationTests(TransactionTestCase):
     def setUp(self):
         if connection.vendor != 'postgresql':
             self.skipTest('La frontera de roles y concurrencia requiere PostgreSQL.')
+        # Migration tests may reverse and reinstall the leaf between cases.
+        with connection.cursor() as cursor:
+            cursor.execute('GRANT SELECT, INSERT ON public.store_financialinvestigation '
+                           'TO mp_b03d_test_web')
+            cursor.execute('GRANT USAGE, SELECT ON SEQUENCE '
+                           'public.store_financialinvestigation_id_seq TO mp_b03d_test_web')
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.settings_context = override_settings(PRIVATE_PRODUCT_ROOT=Path(self.temp.name))
@@ -317,8 +338,11 @@ class FinancialConfirmationTests(TransactionTestCase):
     def test_bl02_async_evidence_blocks_automatic_schema_reversal(self):
         self.async_capture()
         self.assertEqual(self.reconcile().state, 'applied')
-        with self.assertRaisesRegex(RuntimeError, 'async evidence exists'):
-            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'async evidence exists'):
+                call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+        finally:
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
         self.assert_current_recovery_schema()
         self.assertEqual(FinancialVerification.objects.get(order=self.order).capture_method,
                          'automatic_async')
@@ -808,7 +832,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                           connection.introspection.table_names())
             self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
         finally:
-            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_rollback_refuses_identity_evidence(self):
@@ -823,7 +847,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
                 verification=ready).count(), 1)
         finally:
-            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_open_checkout_does_not_record_absent_identity(self):
@@ -1681,7 +1705,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.provider.lines[self.session_id] = original
         old = self.provider.intents[self.intent_id]
         self.provider.intents[self.intent_id] = replace(old, amount_received=49800)
-        self.assertEqual(self.reconcile().reason, 'capture_or_received_mismatch')
+        self.assertEqual(self.reconcile().reason, 'amount_received_mismatch')
         self.assertEqual(FinancialVerification.objects.filter(state='review').count(), 2)
         self.provider.intents[self.intent_id] = replace(old, status='processing')
         self.provider.sessions[self.session_id] = replace(
@@ -1746,6 +1770,413 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
             verification__order=self.order).count(), 1)
         self.assertEqual(OrderAuditEvent.objects.filter(order=self.order, action='entitlement_granted').count(), 1)
+
+
+    def _bl02_case(self, *, kind='investigate', order=None, event=None):
+        user = get_user_model().objects.create_user(
+            f'financial-operator-{uuid.uuid4().hex[:12]}', password='test-only',
+            is_staff=True)
+        return FinancialInvestigation.objects.create(
+            request_key=uuid.uuid4(), kind=kind, state='requested',
+            order=order, provider_event=event, requested_by=user,
+            reason_code='operator_review', hold_active=kind == 'hold')
+
+    def test_bl02_admin_request_requires_permission_and_otp(self):
+        user = get_user_model().objects.create_user(
+            'bl02-admin-test', password='test-only', is_staff=True)
+        self.client.force_login(user)
+        device = TOTPDevice.objects.create(user=user, name='bl02-test', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        url = reverse('otpadmin:store_financialinvestigation_add')
+        self.assertEqual(self.client.get(url).status_code, 403)
+        user.user_permissions.add(Permission.objects.get(
+            codename='request_financial_investigation'))
+        user.user_permissions.add(Permission.objects.get(
+            codename='view_financialinvestigation'))
+        self.assertEqual(self.client.get(url).status_code, 200)
+        request_key = str(uuid.uuid4())
+        response = self.client.post(url, {'kind': 'investigate', 'order': self.order.pk,
+                                          'provider_event': '', 'reason_code': 'operator_review',
+                                          'request_key': request_key, '_save': 'Save'})
+        self.assertEqual(response.status_code, 302)
+        case = FinancialInvestigation.objects.get(kind='investigate')
+        self.assertEqual((case.order_id, case.requested_by_id, case.state),
+                         (self.order.pk, user.pk, 'requested'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        repeated = self.client.post(url, {'kind': 'investigate', 'order': self.order.pk,
+            'provider_event': '', 'reason_code': 'operator_review',
+            'request_key': request_key, '_save': 'Save'})
+        self.assertEqual(repeated.status_code, 302)
+        self.assertEqual(FinancialInvestigation.objects.filter(kind='investigate').count(), 1)
+        self.assertEqual(self.client.get(reverse(
+            'otpadmin:store_financialinvestigation_changelist')).status_code, 200)
+        self.assertEqual(self.client.post(url, {'kind': 'hold', 'order': self.order.pk,
+            'provider_event': '', 'reason_code': 'operator_review',
+            'request_key': str(uuid.uuid4()), '_save': 'Save'}).status_code, 403)
+        user.user_permissions.add(Permission.objects.get(
+            codename='reserve_financial_operation'))
+        self.assertEqual(self.client.post(url, {'kind': 'hold', 'order': self.order.pk,
+            'provider_event': '', 'reason_code': 'historical_hold',
+            'request_key': str(uuid.uuid4()), '_save': 'Save'}).status_code, 302)
+        self.assertTrue(FinancialInvestigation.objects.get(kind='hold').hold_active)
+        view = FinancialInvestigationAdmin(FinancialInvestigation, admin.site)
+        self.assertFalse(view.has_change_permission(RequestFactory().get(url), case))
+
+    def test_bl02_hold_blocks_confirmation_and_finance_only_releases(self):
+        self.async_capture()
+        hold = self._bl02_case(kind='hold', order=self.order)
+        finance = self.role_connection('mp_b03d_test_finance')
+        result = self.reconcile(finance=finance)
+        self.assertEqual((result.state, result.reason),
+                         ('pending_delivery', 'financial_operation_reserved'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        ready = FinancialVerification.objects.get(pk=result.verification_id)
+        self.assertEqual(ready.state, 'ready')
+        web = self.role_connection('mp_b03d_test_web')
+        with web.cursor() as cursor:
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT public.store_bl02_release_hold(%s::bigint,%s)',
+                               (hold.pk, 'authorized_release'))
+            with self.assertRaises(psycopg.Error):
+                cursor.execute('UPDATE public.store_financialinvestigation '
+                               'SET hold_active=false WHERE id=%s', (hold.pk,))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (ready.pk,))
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl02_release_hold(%s::bigint,%s)',
+                           (hold.pk, 'authorized_release'))
+        hold.refresh_from_db()
+        self.assertFalse(hold.hold_active)
+        self.assertEqual(hold.state, 'completed')
+        self.assertEqual(self.reconcile(finance=finance).state, 'applied')
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_hold_blocks_webhook_financial_path(self):
+        self.async_capture()
+        self._bl02_case(kind='hold', order=self.order)
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        held = self.reconcile(provider_event_id=event.pk)
+        self.assertEqual((held.state, held.reason),
+                         ('pending_delivery', 'financial_operation_reserved'))
+        event.refresh_from_db()
+        self.assertEqual(event.state, PaymentProviderEvent.State.PENDING)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_subsanable_conflict_requires_explicit_finance_resolution(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        intent = self.provider.intents[self.intent_id]
+        self.provider.intents[self.intent_id] = replace(intent, capture_method='manual')
+        first = self.reconcile(finance=finance)
+        self.assertEqual((first.state, first.reason), ('review', 'capture_method_mismatch'))
+        self.provider.intents[self.intent_id] = intent
+        second = self.reconcile(finance=finance)
+        self.assertEqual((second.state, second.reason), ('review', 'financial_conflict'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl02_resolve_conflict('
+                           '%s::bigint,%s::bigint,%s::uuid)',
+                           (first.verification_id, second.verification_id, str(uuid.uuid4())))
+            resolution_id = cursor.fetchone()[0]
+        self.assertEqual(FinancialInvestigation.objects.get(pk=resolution_id).kind,
+                         'resolution')
+        self.assertEqual(self.reconcile(finance=finance).state, 'applied')
+        self.assertEqual(FinancialVerification.objects.get(pk=first.verification_id).state,
+                         'review')
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_new_conflict_after_resolution_blocks_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        intent = self.provider.intents[self.intent_id]
+        self.provider.intents[self.intent_id] = replace(intent, capture_method='manual')
+        first = self.reconcile(finance=finance)
+        self.provider.intents[self.intent_id] = intent
+        second = self.reconcile(finance=finance)
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl02_resolve_conflict('
+                           '%s::bigint,%s::bigint,%s::uuid)',
+                           (first.verification_id, second.verification_id, str(uuid.uuid4())))
+        self.provider.intents[self.intent_id] = replace(intent, amount_received=0)
+        new = self.reconcile(finance=finance)
+        self.assertEqual(new.reason, 'amount_received_mismatch')
+        self.provider.intents[self.intent_id] = intent
+        self.assertEqual(self.reconcile(finance=finance).reason, 'financial_conflict')
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_resolution_rejects_evidence_of_another_purchase(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        intent = self.provider.intents[self.intent_id]
+        self.provider.intents[self.intent_id] = replace(intent, capture_method='manual')
+        first = self.reconcile(finance=finance)
+        self.provider.intents[self.intent_id] = intent
+        other_root = Path(self.temp.name) / 'second'
+        other_root.mkdir()
+        with override_settings(PRIVATE_PRODUCT_ROOT=other_root):
+            _, _, other_order, other_checkout, _ = checkout_fixture(
+                other_root, f'other-{uuid.uuid4().hex}')
+        with override_settings(PRIVATE_PRODUCT_ROOT=other_root):
+            other_start = start_checkout(order_id=other_order.pk,
+                operation_id=uuid.uuid4(), request_idempotency_key=uuid.uuid4(),
+                provider=other_checkout, return_origin='https://example.invalid')
+        other_intent = f'pi_test_{uuid.uuid4().hex}'
+        original_session = self.provider.sessions[self.session_id]
+        self.provider.sessions[other_start.session_id] = replace(original_session,
+            id=other_start.session_id, payment_intent_id=other_intent,
+            client_reference_id=str(other_order.public_id))
+        self.provider.intents[other_intent] = replace(intent, id=other_intent)
+        self.provider.lines[other_start.session_id] = self.provider.lines[self.session_id]
+        self.provider.events[f'evt_{other_intent}'] = ProviderEvent(
+            f'evt_{other_intent}', 'acct_synthetic', 'test',
+            'payment_intent.succeeded', other_intent, self.success_time)
+        with override_settings(PRIVATE_PRODUCT_ROOT=other_root):
+            other_ready = _reconcile_payment(order_id=other_order.pk,
+                provider=self.provider, finance_connection=finance, allow_confirmation=False)
+        self.assertEqual(other_ready.state, 'ready')
+        with finance.cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'conflict evidence is insufficient'):
+                cursor.execute('SELECT public.store_bl02_resolve_conflict('
+                    '%s::bigint,%s::bigint,%s::uuid)',
+                    (first.verification_id, other_ready.verification_id,
+                     str(uuid.uuid4())))
+        self.assertFalse(FinancialInvestigation.objects.filter(kind='resolution').exists())
+
+    def test_bl02_postgrant_incident_and_late_corrob_are_distinct(self):
+        self.async_capture()
+        finance = self.role_connection('mp_b03d_test_finance')
+        first = self.reconcile(finance=finance)
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        later = self.reconcile(finance=finance, provider_event_id=event.pk)
+        self.assertEqual(later.entitlement_id, first.entitlement_id)
+        event.refresh_from_db()
+        self.assertEqual((event.state, event.reason_code), ('corroborated', 'late_correlated'))
+        self.provider.charges['ch_synthetic'] = replace(
+            self.provider.charges['ch_synthetic'], amount_refunded=49900)
+        self.assertEqual(self.reconcile(finance=finance).reason,
+                         'charge_refunded_or_disputed')
+        self.assertEqual(self.reconcile(finance=finance).entitlement_id,
+                         first.entitlement_id)
+        self.assertEqual(FinancialInvestigation.objects.filter(
+            kind='incident', reason_code='charge_refunded_or_disputed').count(), 1)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_postgrant_temporary_failure_is_durable_without_revocation(self):
+        self.async_capture()
+        finance = self.role_connection('mp_b03d_test_finance')
+        first = self.reconcile(finance=finance)
+        with patch.object(self.provider, 'get_charge', side_effect=ProviderUnavailable()):
+            second = self.reconcile(finance=finance)
+        self.assertEqual((second.entitlement_id, second.reason),
+                         (first.entitlement_id, 'charge_unavailable'))
+        self.assertEqual(FinancialInvestigation.objects.filter(
+            kind='incident', reason_code='charge_unavailable').count(), 1)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_unknown_session_investigation_does_not_force_order(self):
+        body = event_body(session_id='cs_test_external_synthetic')
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        case = self._bl02_case(event=event)
+        now = timezone.now().replace(microsecond=0)
+        self.provider.sessions[event.external_object_id] = ProviderSession(
+            event.external_object_id, 'acct_synthetic', 'test', now,
+            'complete', 'paid', 'payment', 'pi_test_external', 49900, 'MXN',
+            str(uuid.uuid4()))
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.assertTrue(process_investigation(case.pk, provider=self.provider,
+            finance_connection=finance))
+        case.refresh_from_db()
+        event.refresh_from_db()
+        self.assertEqual((case.state, case.result_code), ('review', 'unknown_session'))
+        self.assertEqual(FinancialInvestigationObservation.objects.filter(
+            investigation=case, result_code='unknown_session').count(), 1)
+        self.assertIsNone(event.order_id)
+        self.assertFalse(DeliveryEntitlement.objects.exists())
+
+    def test_bl02_reserved_investigation_records_facts_without_grant(self):
+        hold = self._bl02_case(kind='hold', order=self.order)
+        case = self._bl02_case(order=self.order)
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.assertTrue(process_investigation(case.pk, provider=self.provider,
+            finance_connection=finance,
+            investigate=lambda **kwargs: _reconcile_payment(
+                **kwargs, allow_confirmation=False)))
+        case.refresh_from_db()
+        hold.refresh_from_db()
+        self.assertEqual((case.state, case.result_code), ('completed', 'ready'))
+        self.assertEqual(FinancialInvestigationObservation.objects.filter(
+            investigation=case, verification__state='ready').count(), 1)
+        self.assertTrue(hold.hold_active)
+        self.assertEqual(FinancialVerification.objects.filter(
+            order=self.order, state='ready').count(), 1)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.assertFalse(process_investigation(case.pk, provider=self.provider,
+            finance_connection=finance,
+            investigate=lambda **kwargs: _reconcile_payment(
+                **kwargs, allow_confirmation=False)))
+
+    def test_bl02_temporary_investigation_result_has_durable_backoff(self):
+        case = self._bl02_case(order=self.order)
+        finance = self.role_connection('mp_b03d_test_finance')
+        with patch.object(self.provider, 'get_session', side_effect=ProviderUnavailable()):
+            self.assertTrue(process_investigation(case.pk, provider=self.provider,
+                finance_connection=finance,
+                investigate=lambda **kwargs: _reconcile_payment(
+                    **kwargs, allow_confirmation=False)))
+        case.refresh_from_db()
+        self.assertEqual((case.state, case.result_code, case.retry_count),
+                         ('pending', 'provider_unavailable', 1))
+        self.assertEqual(list(FinancialInvestigationObservation.objects.filter(
+            investigation=case).values_list('attempt_number', 'result_code')),
+            [(1, 'provider_unavailable')])
+        self.assertFalse(process_investigation(case.pk, provider=self.provider,
+            finance_connection=finance,
+            investigate=lambda **kwargs: _reconcile_payment(
+                **kwargs, allow_confirmation=False)))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_refund_cannot_be_resolved_as_subsanable(self):
+        self.async_capture(amount_refunded=49900)
+        finance = self.role_connection('mp_b03d_test_finance')
+        first = self.reconcile(finance=finance)
+        self.assertEqual(first.reason, 'charge_refunded_or_disputed')
+        self.async_capture()
+        second = self.reconcile(finance=finance)
+        self.assertEqual(second.reason, 'financial_conflict')
+        with finance.cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'conflict evidence is insufficient'):
+                cursor.execute('SELECT public.store_bl02_resolve_conflict('
+                    '%s::bigint,%s::bigint,%s::uuid)',
+                    (first.verification_id, second.verification_id, str(uuid.uuid4())))
+        self.assertFalse(FinancialInvestigation.objects.filter(kind='resolution').exists())
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_late_webhook_claimed_intent_mismatch_remains_contradiction(self):
+        self.async_capture()
+        first = self.reconcile()
+        data = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        import json
+        payload = json.loads(data)
+        payload['data']['object']['payment_intent'] = 'pi_test_other_synthetic'
+        changed = json.dumps(payload).encode()
+        event, _ = receive_authenticated_event(changed, signed(changed), CONFIG)
+        self.assertEqual((event.state, event.reason_code),
+                         ('contradiction', 'payment_intent_mismatch'))
+        self.assertEqual(DeliveryEntitlement.objects.get(order=self.order).pk,
+                         first.entitlement_id)
+
+    def test_bl02_hold_insert_serializes_with_financial_confirmation(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        prepared = _reconcile_payment(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance, allow_confirmation=False)
+        self.assertEqual(prepared.state, 'ready')
+        user = get_user_model().objects.create_user(
+            'bl02-concurrent-test', password='test-only')
+        web = self.role_connection('mp_b03d_test_web')
+        web.autocommit = False
+        with web.cursor() as cursor:
+            cursor.execute("""INSERT INTO public.store_financialinvestigation
+                (request_key,kind,state,order_id,requested_by_id,reason_code,
+                 result_code,hold_active,requested_at,retry_count)
+                VALUES (%s::uuid,'hold','requested',%s::bigint,%s::bigint,
+                        'operator_review','',true,now(),0)""",
+                (str(uuid.uuid4()), self.order.pk, user.pk))
+        def confirm():
+            other = self.role_connection('mp_b03d_test_finance')
+            try:
+                with other.cursor() as cursor:
+                    cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)',
+                                   (prepared.verification_id,))
+            except psycopg.errors.RaiseException as exc:
+                return str(exc).splitlines()[0]
+            return 'unexpected_confirmation'
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(confirm)
+            web.commit()
+            self.assertIn('financial operation reserved', future.result(timeout=10))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_concurrent_identical_requests_have_one_open_case(self):
+        user = get_user_model().objects.create_user(
+            'bl02-double-post-test', password='test-only')
+        barrier = Barrier(2)
+
+        def insert_case(_):
+            web = self.role_connection('mp_b03d_test_web')
+            barrier.wait(timeout=10)
+            try:
+                with web.cursor() as cursor:
+                    cursor.execute("""INSERT INTO public.store_financialinvestigation
+                        (request_key,kind,state,order_id,requested_by_id,reason_code,
+                         result_code,hold_active,requested_at,retry_count)
+                        VALUES (%s::uuid,'investigate','requested',%s::bigint,
+                                %s::bigint,'operator_review','',false,now(),0)""",
+                        (str(uuid.uuid4()), self.order.pk, user.pk))
+                return 'inserted'
+            except psycopg.errors.UniqueViolation:
+                return 'duplicate'
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = sorted(pool.map(insert_case, range(2)))
+        self.assertEqual(outcomes, ['duplicate', 'inserted'])
+        self.assertEqual(FinancialInvestigation.objects.filter(
+            kind='investigate', order=self.order).count(), 1)
+
+    def test_bl02_web_cannot_insert_financial_resolution_or_execute_functions(self):
+        user = get_user_model().objects.create_user(
+            'bl02-web-sql-test', password='test-only')
+        web = self.role_connection('mp_b03d_test_web')
+        with web.cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'unauthorized investigation request'):
+                cursor.execute("""INSERT INTO public.store_financialinvestigation
+                    (request_key,kind,state,order_id,requested_by_id,reason_code,
+                     result_code,hold_active,requested_at,retry_count)
+                    VALUES (%s::uuid,'resolution','completed',%s::bigint,%s::bigint,
+                            'operator_review','resolved',false,now(),0)""",
+                    (str(uuid.uuid4()), self.order.pk, user.pk))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute('SELECT public.store_bl02_resolve_conflict('
+                    '%s::bigint,%s::bigint,%s::uuid)',
+                    (0, 0, str(uuid.uuid4())))
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT EXISTS (SELECT 1 FROM aclexplode((SELECT proacl "
+                "FROM pg_proc WHERE oid='public.store_bl02_resolve_conflict(bigint,bigint,uuid)'::regprocedure)) "
+                "WHERE grantee=0 AND privilege_type='EXECUTE')")
+            self.assertFalse(cursor.fetchone()[0])
+
+    def test_bl02_0023_preserves_historical_paid_purchase_and_blocks_reverse(self):
+        first = self.reconcile()
+        entitlement = DeliveryEntitlement.objects.get(pk=first.entitlement_id)
+        before = (self.order.pk, first.verification_id, entitlement.file_sha256,
+                  entitlement.expires_at, entitlement.download_limit)
+        try:
+            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
+                               "AND name='0023_financial_investigation'")
+                self.assertIsNone(cursor.fetchone())
+                cursor.execute("SELECT to_regclass('public.store_financialinvestigation')")
+                self.assertIsNone(cursor.fetchone()[0])
+                cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
+                self.assertIsNone(cursor.fetchone()[0])
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
+            unchanged = DeliveryEntitlement.objects.get(pk=first.entitlement_id)
+            self.assertEqual((self.order.pk, first.verification_id, unchanged.file_sha256,
+                              unchanged.expires_at, unchanged.download_limit), before)
+            self._bl02_case(order=self.order)
+            with self.assertRaisesRegex(RuntimeError, 'investigation evidence exists'):
+                call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
+        finally:
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
 
 
 class IdentityMigrationCompatibilityTests(TransactionTestCase):
@@ -1877,7 +2308,7 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         list(OrderAuditEvent.objects.filter(order=pending_order).order_by('pk')
                             .values_list('pk', 'action', 'reason', 'correlation_id')),
                     )
-                    call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+                    call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
                     order.refresh_from_db()
                     historical_verification.refresh_from_db()
                     self.assertIsNone(historical_verification.capture_method)
@@ -1983,4 +2414,4 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         order_id=pending_order.pk).exists())
         finally:
             # Keep the test database on the current graph for runner teardown.
-            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)

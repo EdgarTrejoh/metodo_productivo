@@ -19,10 +19,12 @@ from content.models import Article, MediaAsset, Video
 from content import views as content_views
 from store.admin import (CheckoutRequestAdmin, DeliveryAccessAdmin,
     DeliveryDownloadAttemptAdmin, DeliveryEntitlementAdmin, DeliveryRecoveryRequestAdmin,
-    DigitalProductAdmin, FinancialVerificationAdmin, OrderAdmin, PaymentAttemptAdmin,
+    DigitalProductAdmin, FinancialInvestigationAdmin,
+    FinancialInvestigationObservationAdmin, FinancialVerificationAdmin, OrderAdmin, PaymentAttemptAdmin,
     PaymentProviderEventAdmin)
 from store.models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
-    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialVerification,
+    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
+    FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
 from store import views as store_views
 from django.contrib import admin
@@ -44,6 +46,8 @@ site.register(Article, ArticleAdmin)
 site.register(MediaAsset, MediaAssetAdmin)
 site.register(Video, VideoAdmin)
 site.register(DigitalProduct, DigitalProductAdmin)
+site.register(FinancialInvestigation, FinancialInvestigationAdmin)
+site.register(FinancialInvestigationObservation, FinancialInvestigationObservationAdmin)
 for model, configuration in ((Order, OrderAdmin), (PaymentAttempt, PaymentAttemptAdmin),
         (CheckoutRequest, CheckoutRequestAdmin), (PaymentProviderEvent, PaymentProviderEventAdmin),
         (FinancialVerification, FinancialVerificationAdmin),
