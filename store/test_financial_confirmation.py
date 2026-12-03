@@ -46,6 +46,37 @@ class FinancialConfirmationTests(TransactionTestCase):
     databases = {'default'}
     role_passwords = {}
 
+    def assert_current_recovery_schema(self):
+        """Una reversión parcial no puede contaminar la prueba siguiente."""
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
+                           "AND name IN ('0020_checkout_delivery_identity', "
+                           "'0021_recovery_outbox') ORDER BY name")
+            self.assertEqual([row[0] for row in cursor.fetchall()], [
+                '0020_checkout_delivery_identity', '0021_recovery_outbox'])
+            cursor.execute("SELECT column_name FROM information_schema.columns "
+                           "WHERE table_schema='public' "
+                           "AND table_name='store_deliveryrecoveryrequest' "
+                           "AND column_name='delivery_state'")
+            self.assertEqual(cursor.fetchone(), ('delivery_state',))
+            cursor.execute("SELECT to_regclass('public.store_deliveryrecoveryitem')")
+            self.assertIsNotNone(cursor.fetchone()[0])
+
+    def assert_partially_reverted_recovery_schema(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
+                           "AND name IN ('0020_checkout_delivery_identity', "
+                           "'0021_recovery_outbox') ORDER BY name")
+            self.assertEqual([row[0] for row in cursor.fetchall()], [
+                '0020_checkout_delivery_identity'])
+            cursor.execute("SELECT column_name FROM information_schema.columns "
+                           "WHERE table_schema='public' "
+                           "AND table_name='store_deliveryrecoveryrequest' "
+                           "AND column_name='delivery_state'")
+            self.assertIsNone(cursor.fetchone())
+            cursor.execute("SELECT to_regclass('public.store_deliveryrecoveryitem')")
+            self.assertIsNone(cursor.fetchone()[0])
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -406,20 +437,32 @@ class FinancialConfirmationTests(TransactionTestCase):
                          'buyer+test@example.invalid')
 
     def test_bl01_rollback_refuses_new_order(self):
-        with self.assertRaisesRegex(RuntimeError, 'new orders exist'):
-            call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
-        self.assertIn(CheckoutDeliveryIdentity._meta.db_table,
-                      connection.introspection.table_names())
-        self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
+        self.assert_current_recovery_schema()
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'new orders exist'):
+                call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
+            self.assert_partially_reverted_recovery_schema()
+            self.assertIn(CheckoutDeliveryIdentity._meta.db_table,
+                          connection.introspection.table_names())
+            self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
+        finally:
+            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
 
     def test_bl01_rollback_refuses_identity_evidence(self):
         finance = self.role_connection('mp_b03d_test_finance')
         ready = self._ready_without_identity(finance)
         self._record_identity(finance, ready, email='rollback@example.invalid')
-        with self.assertRaisesRegex(RuntimeError, 'identity evidence exists'):
-            call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
-        self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
-            verification=ready).count(), 1)
+        self.assert_current_recovery_schema()
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'identity evidence exists'):
+                call_command('migrate', 'store', '0019', verbosity=0, interactive=False)
+            self.assert_partially_reverted_recovery_schema()
+            self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+                verification=ready).count(), 1)
+        finally:
+            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
 
     def test_bl01_open_checkout_does_not_record_absent_identity(self):
         finance = self.role_connection('mp_b03d_test_finance')
