@@ -1,12 +1,38 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## Actualización del 3 de diciembre — cierre local BL-01 y apertura diagnóstica BL-02
+
+**Ratificación financiera de solo lectura.** El promotor aceptó expresamente OBS-22/BL-01C tras recuperar tres compras en un correo y excluir después el derecho agotado. Contra la línea base de activación permanecen 15 órdenes, 15 intentos, 7 verificaciones, 15 `CheckoutRequest` y 5 derechos; las huellas de esas tablas no cambiaron. Las órdenes 7, 12, 13, 14 y 15 conservaron identidad autorizada, snapshots y vencimientos. Sus descargas completadas/restantes son, respectivamente, 2/1, 3/0, 2/1, 3/0 y 1/2. Sólo la orden 14 consumió una descarga adicional. Los lotes 6 y 7 del 3 de diciembre contienen respectivamente las órdenes 13/14/15 y 13/15; ambos figuran `sent`, con un intento y resultado `smtp_accepted`. La orden 14 no figura ni rotó en el segundo lote. Sus cuotas y plazos no se repusieron. Cinco ítems nuevos no almacenan tokens. Los demás cambios de huella corresponden a rotaciones de acceso, la descarga autorizada, el outbox y metadatos de 0021; dos eventos y dos sesiones de analítica proceden de comprobaciones HTTP. El conciliador no introdujo variaciones financieras observadas. Evidencia comparativa en `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL01C_ACTIVATION_2026-12-03`.
+
+**Cierre.** Quedan cerradas funcionalmente en entorno local TEST BL-01A/B/C/D y OBS-01, OBS-12, OBS-22 y OBS-30, por aceptación expresa del promotor y ratificación anterior. Código probado: `d616d98184b29f121d975e34f0f014edbfb86f0e`, 291/291 PostgreSQL, salida 0; SHA-256 de la salida `430A31B86AC5FD1A0F10C1A4D7B40A8A975A21B58C4ED3FF5EF37C2540D81DA1`. Base integrada al activar: `6dfc561671a0d3f6ad31ac4fb3bfa2678445ce26`; las diferencias posteriores al código probado fueron documentales. No se autoriza producción ni push. Siguen pendientes antes de producción: SMTP incierto y posibles avisos duplicados; espera por bloqueo concurrente durante SMTP; escritura web sobre `DeliveryDownloadAttempt`; reversión parcial de migraciones; retención de datos personales; formatos internacionales o entrecomillados de correo. Para BL-03 queda registrado que el texto público de recuperación habla de un enlace singular aunque el aviso pueda incluir varios accesos.
+
+**BL-02, diagnóstico sin implementación.** La matriz siguiente distingue hechos locales de hipótesis. Las decisiones de arquitectura siguen sujetas a autorización.
+
+| ID | Esperado / actual acreditado | Causa y riesgo | Propuesta mínima y aceptación objetiva |
+| --- | --- | --- | --- |
+| OBS-02 | B-03D exige `capture_method=automatic` y concordancia íntegra de pago. La verificación 2, orden 6, permanece `review/capture_or_received_mismatch`, sin `paid_at` local ni derecho. El Checkout actual solicita `automatic`. | `_provider_facts()` agrupa método distinto e importe recibido distinto bajo el mismo código; la evidencia minimizada no permite saber cuál falló. El reporte anterior atribuye el caso a `automatic_async`, sin nueva consulta autenticada. [Stripe documenta](https://docs.stripe.com/payments/payment-intents/asynchronous-capture) ese modo como válido y predeterminado en versiones recientes; no se presume conforme al contrato local. Riesgo: pago efectivo retenido. | Reconsultar de solo lectura Session, PI, evento y captura de la orden 6; decidir explícitamente si B-03D admite captura asíncrona y con qué prueba de captura. Mantener íntegros monto, moneda, cuenta, entorno, PI, Session, Price, producto e identidad. Aceptación: causa exacta acreditada y pruebas de ambos modos sin entrega prematura. |
+| OBS-15 | `start_checkout()` genera `?estado=pendiente`; `views.result()` muestra el estado de orden/verificación y sólo usa `estado=cancelado` como señal de navegación. Puede verse URL pendiente con pago confirmado. | El retorno no concede derechos; el trabajador concilia cada 15 s. La página exige recarga manual para ver cambios posteriores: latencia normal de backend más brecha de experiencia. | URL neutral y actualización de lectura acotada para estados no terminales. Aceptación: pendiente, confirmado, pago retenido, cierre impago y revisión coherentes sin transición financiera desde la vista. |
+| OBS-25 | Hay 4 órdenes `created/prepared/uncertain`, 6 `awaiting_payment/session_open/bound` con Session vencida por reloj local, 5 pagadas y ninguna cerrada. Dos abiertas tienen verificación `review`. | El worker sólo recorre eventos admitidos y solicitudes `bound`; no cierra sesiones vencidas ni inciertas. `expire_prepared_attempt()` y `close_unpaid_order()` protegen sólo operaciones sin referencia externa. El vencimiento no demuestra ausencia de pago. Riesgo: acumulación o cobro duplicado si se cierra por edad. | Clasificación operativa derivada y transición sólo con evidencia autenticada de impago; las inciertas requieren identificar Session. Aceptación: estados, autoridad, evidencia y auditoría definidos para cada caso; ningún cierre por antigüedad sola. |
+| OBS-29 | Admin financiero es de solo lectura; verificaciones 1/orden 5 (`provider_response_invalid`) y 2/orden 6 (`capture_or_received_mismatch`) siguen en revisión. | `StoreReadOnlyAdmin` prohíbe editar; B-03D reserva la concesión al rol financiero. Falta procedimiento web auditado de investigación y resolución; tampoco se ha acreditado la causa específica del primer código. Riesgo: pagos retenidos sin gestión ordinaria segura. | Bandeja de caso, reconsulta autenticada, decisión y reintento idempotente con rol separado; definir soporte/reembolso aparte. Aceptación: operador investiga sin consola, pero no puede marcar pago ni crear derecho arbitrariamente. |
+| OBS-34 | Cuatro eventos `unknown_session`: 19 y 30 (`completed` con señal de pago), 36 y 38 (`expired`). Ninguno coincide por Session, operación ni referencia pública con la base integrada. | `_classification()` busca primero Session y luego operación; `retry_pending_event()` sólo reclasifica filas locales. No está demostrado si proceden del entorno original, una vinculación tardía o actividad ajena en la cuenta TEST compartida. Riesgo: ignorar un pago propio o asociar uno ajeno. | Investigar por identificadores exactos y evidencia autenticada de cuenta/entorno; conservar los eventos sin unión aproximada por correo, importe o fecha. Aceptación: procedencia de los cuatro acreditada o no correlacionable expresamente, sin derechos indebidos. |
+
+**Dependencias y decisiones:** OBS-02/29/34 comparten reconsulta y autoridad financiera; OBS-25 depende de resolver incertidumbre; OBS-15 sólo consume estados derivados. Requieren decisión del promotor: contrato de `automatic_async` tras evidencia real; permisos y auditoría del operador; política de cierre impago y sesiones irrecuperables; soporte/reembolso; comportamiento de actualización del resultado. Ninguna se presume aprobada.
+
+| Incremento propuesto | Dependencias y archivos previstos | Migración, pruebas, riesgo, esfuerzo orientativo |
+| --- | --- | --- |
+| BL-02A: excepción y correlación exacta (OBS-02/29/34) | Reutilizar laboratorio, `financial_services.py`, proveedor TEST, `webhook_evidence.py`, worker y Admin. Definir antes autoridad. | Migración posible para caso/decisión durable. Probar captura asíncrona, respuesta inválida, evento ajeno, vinculación tardía y concurrencia. Riesgo financiero alto; 3–5 jornadas tras decisiones. |
+| BL-02B: ciclo de vida (OBS-25) | Depende de BL-02A; `order_services.py`, `checkout_services.py`, worker y Admin. | Migración por determinar. Probar sesión abierta/vencida, rechazo, incertidumbre y pago tardío. Riesgo alto; 2–4 jornadas. |
+| BL-02C: resultado público (OBS-15) | Depende de estados acordados; `views.py`, `checkout_services.py`, plantilla y pruebas HTTP. | Sin migración prevista. Probar cinco estados y ausencia de autoridad financiera. Riesgo bajo a medio; 0.5–1 jornada. |
+
+No se modificaron código funcional, migraciones, datos ni guardas y no se repitió la suite durante este diagnóstico.
+
 **Fecha:** 27 de noviembre de 2026. **Base inspeccionada:** `integracion/cierre-local-2026-11-26` en `004c1c9750cf8338a28bb46e316cbefd8f1b4dd3`, árbol limpio antes de crear este archivo. **Alcance de esta intervención:** registro de OBS-01 a OBS-34 y diagnóstico de OBS-01, OBS-12, OBS-22 y OBS-30. No se modificó la aplicación, la configuración ni los datos; no se ejecutaron pruebas.
 
 La evidencia **M** procede del recorrido manual comunicado por el promotor; **C**, de código o consulta de sólo lectura; **D**, de decisiones o reportes existentes. «Registrada» significa que no se ha investigado en esta actividad. Ningún estado implica aceptación integral.
 
 | ID | Bloque / prioridad | Clasificación | Descripción y evidencia disponible | Estado |
 | --- | --- | --- | --- | --- |
-| OBS-01 | BL-01 / P0 | Defecto de representación confirmado | Contador heredado 0 frente a tres descargas completadas; M, C | **Aceptación funcional específica del promotor en 115cc36; sujeta a regresión integral** |
+| OBS-01 | BL-01 / P0 | Defecto de representación corregido | Contador heredado 0 frente a tres descargas completadas; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
 | OBS-02 | BL-02 / P1 | Riesgo de conciliación pendiente | Pago TEST anterior en revisión por `capture_method`; D | Registrada |
 | OBS-03 | BL-06 / P3 | Aclaración documental | `git diff 5507059..004c1c9`: sólo reporte y plan; D y Git | **Aclarada documentalmente**; 224 pruebas no repetidas |
 | OBS-04 | BL-05 / P2 | Aceptación pendiente | Seis E2E parciales del reporte; D y M para descargas | Registrada |
@@ -17,7 +43,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | Registrada |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | Registrada |
-| OBS-12 | BL-01 / P0 | Defecto de experiencia y riesgo de identidad confirmados | Doble captura observada en la versión operativa; M, C | **Implementación parcial BL-01B.2 en laboratorio**; aceptación pública pendiente |
+| OBS-12 | BL-01 / P0 | Defecto de experiencia e identidad corregido | Doble captura observada en la versión anterior; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
 | OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | Registrada |
 | OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | Registrada |
 | OBS-15 | BL-02 / P1 | Mejora de coherencia | URL `estado=pendiente` tras confirmación; M | Registrada |
@@ -27,7 +53,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-19 | BL-03 / P1 | Mejora de comunicación | Correos inicial y de recuperación similares; M | Registrada |
 | OBS-20 | BL-03 / P1 | Mejora de experiencia | Confirmación de solicitud de recuperación; M | Registrada |
 | OBS-21 | BL-03 / P1 | Mejora de experiencia | Explicación del límite agotado; M | Registrada |
-| OBS-22 | BL-01 / P0 | Activada en entorno integrado; pendiente de aceptación manual | Antes se reemitía enlace con cuota agotada, sin reponerla; M, C | D-BL01-05/06 implementadas con lote durable y aviso consolidado; 0021 aplicada en 8777 el 3 de diciembre; aceptación manual pendiente |
+| OBS-22 | BL-01 / P0 | Recuperación consolidada y selectiva | Antes se reemitía enlace con cuota agotada, sin reponerla; M, C | **Cerrada en BL-01; aceptación local del promotor el 3 de diciembre y ratificación financiera de solo lectura** |
 | OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Registrada |
 | OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Registrada |
 | OBS-25 | BL-02 / P1 | Riesgo pendiente de verificar | Ciclo de pedidos abandonados o inciertos; M | Registrada |
@@ -35,7 +61,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Registrada |
 | OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Registrada |
 | OBS-29 | BL-02 / P1 | Riesgo operativo pendiente | Gestión de excepciones financieras sin autoridad web; M | Registrada |
-| OBS-30 | BL-01 / P0 | Mejora de representación confirmada | `ACTIVE` persistido con cuota agotada; M, C | **Aceptación funcional específica del promotor en 115cc36; sujeta a regresión integral** |
+| OBS-30 | BL-01 / P0 | Representación derivada implementada | `ACTIVE` persistido con cuota agotada; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
 | OBS-31 | BL-04 / P2 | Mejora operativa | Historial administrativo de descargas; M | Registrada |
 | OBS-32 | BL-04 / P2 | Mejora operativa | Historial administrativo de recuperación; M | Registrada |
 | OBS-33 | BL-04 / P2 | Riesgo de clasificación pendiente | `unsupported_event` figura pendiente; M | Registrada |

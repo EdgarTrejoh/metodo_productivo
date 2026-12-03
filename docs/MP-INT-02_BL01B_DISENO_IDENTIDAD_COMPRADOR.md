@@ -1,5 +1,7 @@
 # MP-INT-02 — BL-01B: diseño de identidad del comprador (OBS-12)
 
+**Actualización del 3 de diciembre de 2026:** el promotor aceptó funcionalmente BL-01C/OBS-22 y autorizó cerrar BL-01 tras ratificación financiera. La consulta de solo lectura contra la línea base de activación confirmó 15 órdenes, 15 intentos, 7 verificaciones, 15 CheckoutRequest y 5 derechos sin cambios; sólo se consumió una descarga adicional de la orden 14. Los dos lotes nuevos incluyeron 13/14/15 y 13/15, ambos enviados una vez; la orden 14 no rotó de nuevo. Quedan cerradas localmente BL-01A/B/C/D y OBS-01/12/22/30. Código probado `d616d98` (291/291 PostgreSQL, salida 0); base integrada previa a este cierre documental `6dfc561`. El backlog contiene el detalle y el diagnóstico BL-02. Este cierre no autoriza producción, push ni modificación de controles financieros.
+
 **27 de noviembre de 2026.** Base del diseño: `integracion/cierre-local-2026-11-26`, `115cc365f3fc8492d0509e5d50f87ccd458a8e2b`. La sección 6 registra el incremento BL-01B.1 autorizado posteriormente en un laboratorio desde `accc894`; OBS-12 no tiene aceptación funcional. OBS-01 y OBS-30 tienen aceptación funcional específica del promotor en `115cc36`, sujeta a regresión integral.
 
 ## 1. Decisiones y límite
