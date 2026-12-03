@@ -1,5 +1,15 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02A.3 — implementación aislada posterior (3 de diciembre de 2026)
+
+El texto histórico siguiente describe la propuesta del 11 de noviembre. La decisión D-BL02-01 aprobó admitir `automatic_async` sólo con evidencia autenticada y durable de captura; D-BL02-08 conserva las 336 horas desde el evento financiero original. En el laboratorio `mpbl01b1lab`, el commit `d7fda03` añade la migración 0022 sin alterar 0016, 0020 ni 0021. No se activó en el entorno integrado.
+
+La verificación asíncrona conserva, en columnas anulables de `FinancialVerification`, los estados `complete/paid` de Session, `succeeded` y `amount_received` de PaymentIntent, `amount_capturable`, Charge ID, PI/cuenta/TEST de la Charge, `captured`, importes de Charge y captura, moneda, reembolso y disputa. Son hechos normalizados sin datos de tarjeta ni correo. La función `store_b03d_record_async()` restringida al rol financiero coteja el snapshot y los hechos para `ready`; `store_b03d_confirm()` vuelve a exigirlos dentro de la transacción, además de la identidad y las demás guardas vigentes. El camino `automatic` conserva `store_b03d_record()` y sus verificaciones históricas siguen con columnas nuevas nulas. La misma evidencia repetida reutiliza la clave; una observación materialmente distinta genera evidencia nueva sin duplicar derechos. La ausencia o indisponibilidad temporal de Charge no confirma ni concede. BalanceTransaction no forma parte del requisito.
+
+La prueba focalizada del SHA `d7fda03` aprobó 17/17 pruebas PostgreSQL, incluida migración desde datos históricos sintéticos, concurrencia, permisos y reversión bloqueada si hay nueva evidencia. Evidencia externa al repositorio: `C:\Users\edgat\AppData\Local\Temp\BL02A3_FOCAL_FINAL_2026-12-03.txt`, SHA-256 `B32296F0077855621F7D3FF9D504ECC64A8A7BB8095924188E9746A43B54D460`. El SDK `stripe-python 17.0.0` usa por defecto API `2026-10-28.endive`; se probó sintéticamente la lectura de eventos `2023-10-16` y Charge con BalanceTransaction nula. No se cambió ni fijó la versión de API.
+
+**Protección de la orden 6:** su verificación histórica permanece en revisión, sin derecho. El worker actual también selecciona órdenes antiguas abiertas; no ofrece exclusión selectiva auditada. La activación de BL-02A.3 con ese worker encendido podría conceder el derecho automáticamente. La integración deberá pausarlo y resolver este control antes de reanudarlo, sin excepción permanente por número de orden. No se autorizó todavía reconciliar la orden 6. Una eventual confirmación conservaría el `paid_at` del evento original; si la vigencia restante fuera insuficiente, la política comercial de soporte se decide aparte.
+
 **Estado:** borrador técnico para revisión del promotor, 11 de noviembre de 2026. Ninguna propuesta nueva de este documento constituye una decisión aprobada. Base inspeccionada: `ca59f993d8c6ba34926cbe4d68907b17dbc1d9a2`. No se implementó integración con Stripe ni se habilitaron pagos.
 
 ## Frontera existente
