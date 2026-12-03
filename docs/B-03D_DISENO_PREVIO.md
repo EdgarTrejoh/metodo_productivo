@@ -1,5 +1,11 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo RI BL-02A.3 V2 — controles antes y después de la concesión
+
+El incremento aislado `01c58c0` corrige la comparación entre una READY asíncrona y una nueva consulta `automatic`, conservando el valor `capture_method=NULL` de verificaciones históricas. Cuando Session, PI y evento acreditan el pago pero falta Charge, se registra `pending_delivery` con los hechos disponibles y sin concesión; la captura posterior genera otra observación. La función B-03D bloquea una READY si existe una revisión financiera correlacionada anterior a la concesión, aun cuando la READY haya sido registrada primero. La rama aplicada conserva su idempotencia: una revisión posterior de Charge queda en otra verificación inmutable, sin alterar el derecho ni su destinatario. La clave de evidencia asíncrona incluye la procedencia periódica o el evento webhook; el registro SQL rechaza su reutilización con estado, motivo o hechos distintos.
+
+Las pruebas de reversión de 0021 restauran ahora la migración hoja, incluida 0022, incluso cuando la guarda de 0021 interrumpe una reversión de varias migraciones. La secuencia acreditó tanto el registro de `django_migrations` como columnas y tabla físicas antes de ejecutar la siguiente prueba. Evidencia focalizada: `C:\Users\edgat\AppData\Local\Temp\BL02A3_RI_V2_FOCAL_2026-12-03.txt`, SHA-256 `B1F7874CE65948F4C091F5242C59BB97B8DB4FBB4339FC241EE38AC8E906047A`, 20/20 PostgreSQL, salida 0. La reversión operativa de varias migraciones continúa requiriendo preevaluación y verificación física antes de reactivar servicios.
+
 ## Anexo BL-02A.3 — implementación aislada posterior (3 de diciembre de 2026)
 
 El texto histórico siguiente describe la propuesta del 11 de noviembre. La decisión D-BL02-01 aprobó admitir `automatic_async` sólo con evidencia autenticada y durable de captura; D-BL02-08 conserva las 336 horas desde el evento financiero original. En el laboratorio `mpbl01b1lab`, los commits `d7fda03` y `22baa57` añaden la migración 0022 y distinguen Charge incompleta de una contradicción, sin alterar 0016, 0020 ni 0021. No se activó en el entorno integrado.
