@@ -315,6 +315,30 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(FinancialVerification.objects.get(order=self.order).capture_method,
                          'automatic_async')
 
+    def test_bl02_async_signed_webhook_replay_does_not_duplicate_right(self):
+        self.async_capture()
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+            order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        first = self.reconcile(provider_event_id=event.pk)
+        self.assertEqual(first.state, 'applied')
+        duplicate, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        self.assertEqual(duplicate.pk, event.pk)
+        self.assertEqual(self.reconcile().entitlement_id, first.entitlement_id)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_async_private_file_unavailable_holds_concession(self):
+        self.async_capture()
+        self.file.unlink()
+        held = self.reconcile()
+        self.assertEqual((held.state, held.reason),
+                         ('pending_delivery', 'file_temporarily_unavailable'))
+        verification = FinancialVerification.objects.get(pk=held.verification_id)
+        self.assertEqual(verification.capture_method, 'automatic_async')
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.file.write_bytes(b'synthetic checkout file')
+        self.assertEqual(self.reconcile().state, 'applied')
+
     def _ready_without_identity(self, finance):
         # Prueba SQL de bajo nivel: simula una READY histórica anterior a la evidencia.
         with finance.cursor() as cursor:
