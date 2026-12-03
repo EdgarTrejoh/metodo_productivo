@@ -8,6 +8,10 @@ class ProviderUnavailable(Exception):
     """La consulta autoritativa no pudo completarse; es recuperable."""
 
 
+class ProviderEvidenceIncomplete(ProviderUnavailable):
+    """La respuesta autenticada todavía no contiene hechos suficientes."""
+
+
 class SimulatedProviderUnavailable(ProviderUnavailable):
     pass
 

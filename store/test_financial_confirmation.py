@@ -28,7 +28,8 @@ from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     drain_recovery_outbox, ensure_access, recover_email, resolve_access,
     send_delivery_notice, stream_private_version)
-from store.financial_provider import (ProviderCharge, ProviderEvent, ProviderIntent, ProviderLine,
+from store.financial_provider import (ProviderCharge, ProviderEvidenceIncomplete,
+                                      ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
 from store.financial_services import _identity_value, reconcile_simulated_payment, reconcile_test_payment
 from store.stripe_test_provider import StripeTestProvider
@@ -210,6 +211,9 @@ class FinancialConfirmationTests(TransactionTestCase):
         result = self.reconcile()
         self.assertEqual((result.state, result.reason), ('pending', 'charge_unavailable'))
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.provider.get_charge = Mock(side_effect=ProviderEvidenceIncomplete('synthetic'))
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason), ('pending', 'charge_incomplete'))
 
     def test_bl02_async_identity_absent_holds_delivery(self):
         self.async_capture()

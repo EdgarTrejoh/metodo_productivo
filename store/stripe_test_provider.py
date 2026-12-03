@@ -13,7 +13,8 @@ from django.conf import settings
 from django.utils import timezone
 
 from store.checkout_provider import PriceQuote, ProviderUncertain
-from store.financial_provider import (ProviderCharge, ProviderEvent, ProviderIntent, ProviderLine,
+from store.financial_provider import (ProviderCharge, ProviderEvidenceIncomplete,
+                                      ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderUnavailable)
 
 
@@ -287,6 +288,10 @@ class StripeTestProvider:
         _test_object(raw)
         if _text(raw, 'id') != charge_id:
             raise StripeProviderDataError('provider_charge_identity')
+        required = ('payment_intent', 'captured', 'amount', 'amount_captured',
+                    'amount_refunded', 'disputed', 'currency')
+        if any(_value(raw, field) is None for field in required):
+            raise ProviderEvidenceIncomplete('stripe_charge_incomplete')
         captured = _value(raw, 'captured')
         disputed = _value(raw, 'disputed')
         if type(captured) is not bool or type(disputed) is not bool:

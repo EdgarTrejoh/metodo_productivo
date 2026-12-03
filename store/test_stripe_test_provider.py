@@ -12,7 +12,7 @@ from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_
 from django.utils import timezone as django_timezone
 
 from store.checkout_provider import ProviderUncertain
-from store.financial_provider import ProviderUnavailable
+from store.financial_provider import ProviderEvidenceIncomplete, ProviderUnavailable
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.checkout_services import CheckoutPending, start_checkout
 from store.models import CheckoutRequest, DeliveryEntitlement, PaymentAttempt
@@ -136,6 +136,10 @@ class StripeTestProviderTests(SimpleTestCase):
         charge = self.provider.get_charge('ch_test')
         self.assertEqual((charge.payment_intent_id, charge.amount_captured,
                           charge.amount_refunded), ('pi_test', 49900, 0))
+        del self.client.v1.charges.retrieve.return_value['amount_captured']
+        with self.assertRaises(ProviderEvidenceIncomplete):
+            self.provider.get_charge('ch_test')
+        self.client.v1.charges.retrieve.return_value['amount_captured'] = 49900
         self.client.v1.charges.retrieve.return_value['livemode'] = True
         with self.assertRaises(StripeProviderDataError):
             self.provider.get_charge('ch_test')

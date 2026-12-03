@@ -14,7 +14,8 @@ from django.utils import timezone
 
 from store.file_versions import (FileVersionMismatch, FileVersionTransientError,
                                  FileVersionUnavailable, verify_file_version)
-from store.financial_provider import ProviderUnavailable, SimulatedFinancialProvider
+from store.financial_provider import (ProviderEvidenceIncomplete, ProviderUnavailable,
+                                      SimulatedFinancialProvider)
 from store.models import (CheckoutRequest, DeliveryEntitlement, FinancialVerification, Order,
                           PaymentAttempt, PaymentProviderEvent, ProductFileVersion)
 
@@ -139,6 +140,8 @@ def _provider_facts(order, attempt, request, provider):
         return session, intent, lines[0], event, 'charge_unavailable', None
     try:
         charge = provider.get_charge(intent.latest_charge_id)
+    except ProviderEvidenceIncomplete:
+        return session, intent, lines[0], event, 'charge_incomplete', None
     except (ProviderUnavailable, KeyError):
         return session, intent, lines[0], event, 'charge_unavailable', None
     if (charge.id != intent.latest_charge_id or charge.payment_intent_id != intent.id
@@ -330,7 +333,7 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                               'provider_response_invalid')
     if issue == 'payment_pending':
         return ReconciliationResult('pending', reason=issue)
-    if issue in ('charge_unavailable', 'capture_evidence_incomplete'):
+    if issue in ('charge_unavailable', 'charge_incomplete', 'capture_evidence_incomplete'):
         return ReconciliationResult('pending', reason=issue)
     event_row = None
     if provider_event_id is not None:
