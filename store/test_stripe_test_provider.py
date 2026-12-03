@@ -116,10 +116,29 @@ class StripeTestProviderTests(SimpleTestCase):
              'quantity': 1, 'amount_total': 49900, 'currency': 'mxn'}])
         self.client.v1.events.list.return_value = Page([dict(id='evt_test',
             livemode=False, type='payment_intent.succeeded', created=1790000010,
-            account=None, data={'object': {'id': 'pi_test'}})])
+            account=None, api_version='2023-10-16',
+            data={'object': {'id': 'pi_test'}})])
         self.assertEqual(self.provider.get_intent('pi_test').amount_received, 49900)
         self.assertEqual(self.provider.get_all_lines('cs_test_synthetic')[0].quantity, 1)
         self.assertEqual(self.provider.find_success_events('pi_test')[0].object_id, 'pi_test')
+
+    def test_async_charge_normalization_without_balance_transaction(self):
+        self.client.v1.payment_intents.retrieve.return_value = dict(id='pi_test',
+            livemode=False, created=1790000000, status='succeeded',
+            capture_method='automatic_async', amount=49900, amount_received=49900,
+            amount_capturable=0, latest_charge='ch_test', currency='mxn')
+        intent = self.provider.get_intent('pi_test')
+        self.assertEqual((intent.amount_capturable, intent.latest_charge_id), (0, 'ch_test'))
+        self.client.v1.charges.retrieve.return_value = dict(id='ch_test',
+            livemode=False, payment_intent='pi_test', captured=True, amount=49900,
+            amount_captured=49900, amount_refunded=0, disputed=False, currency='mxn',
+            balance_transaction=None)
+        charge = self.provider.get_charge('ch_test')
+        self.assertEqual((charge.payment_intent_id, charge.amount_captured,
+                          charge.amount_refunded), ('pi_test', 49900, 0))
+        self.client.v1.charges.retrieve.return_value['livemode'] = True
+        with self.assertRaises(StripeProviderDataError):
+            self.provider.get_charge('ch_test')
 
     def test_unbounded_line_result_is_rejected(self):
         self.client.v1.checkout.sessions.line_items.list.return_value = []

@@ -104,19 +104,20 @@ def _provider_facts(order, attempt, request, provider):
     if (session.payment_status == 'paid') != (intent.status == 'succeeded'):
         raise FinancialConflict('payment_status_mismatch')
     if session.status == 'open' and session.payment_status != 'paid':
-        return session, intent, lines[0], None, 'payment_pending'
+        return session, intent, lines[0], None, 'payment_pending', None
     if session.status != 'complete':
         raise FinancialConflict('provider_purchase_mismatch')
     if session.payment_status != 'paid' or intent.status != 'succeeded':
-        return session, intent, lines[0], None, 'payment_pending'
-    if (intent.capture_method != 'automatic'
-            or intent.amount_received != order.amount_minor):
-        raise FinancialConflict('capture_or_received_mismatch')
+        return session, intent, lines[0], None, 'payment_pending', None
+    if intent.capture_method not in ('automatic', 'automatic_async'):
+        raise FinancialConflict('capture_method_mismatch')
+    if intent.amount_received != order.amount_minor:
+        raise FinancialConflict('amount_received_mismatch')
     events = provider.find_success_events(intent.id)
     if len(events) > 1:
         raise FinancialConflict('multiple_success_events')
     if not events:
-        return session, intent, lines[0], None, 'missing_success_event'
+        return session, intent, lines[0], None, 'missing_success_event', None
     event = events[0]
     if (not event.id or event.type != 'payment_intent.succeeded'
             or event.object_id != intent.id
@@ -130,7 +131,33 @@ def _provider_facts(order, attempt, request, provider):
             or event.created < intent.created
             or event.created > timezone.now() + timedelta(minutes=5)):
         raise FinancialConflict('success_event_mismatch')
-    return session, intent, lines[0], event, ''
+    if intent.capture_method == 'automatic':
+        return session, intent, lines[0], event, '', None
+    if type(intent.amount_capturable) is not int or intent.amount_capturable < 0:
+        return session, intent, lines[0], event, 'capture_evidence_incomplete', None
+    if not intent.latest_charge_id:
+        return session, intent, lines[0], event, 'charge_unavailable', None
+    try:
+        charge = provider.get_charge(intent.latest_charge_id)
+    except (ProviderUnavailable, KeyError):
+        return session, intent, lines[0], event, 'charge_unavailable', None
+    if (charge.id != intent.latest_charge_id or charge.payment_intent_id != intent.id
+            or charge.account_id != intent.account_id
+            or charge.environment != intent.environment):
+        issue = 'charge_correlation_mismatch'
+    elif charge.currency.upper() != order.currency or charge.amount != order.amount_minor:
+        issue = 'charge_terms_mismatch'
+    elif charge.amount_refunded != 0 or charge.disputed:
+        issue = 'charge_refunded_or_disputed'
+    elif intent.amount_capturable != 0:
+        issue = 'amount_capturable_mismatch'
+    elif not charge.captured:
+        issue = 'charge_not_captured'
+    elif charge.amount_captured != order.amount_minor:
+        issue = 'charge_amount_mismatch'
+    else:
+        issue = ''
+    return session, intent, lines[0], event, issue, charge
 
 
 def _file_status(order):
@@ -195,7 +222,7 @@ def _record_identity_review(order, attempt, request, finance_connection,
     return ReconciliationResult('review', verification_id, reason=reason)
 
 
-def _same_ready_facts(verification, order, attempt, session, intent, success_event):
+def _same_ready_facts(verification, order, attempt, session, intent, success_event, charge=None):
     return (verification.order_id == order.pk and verification.attempt_id == attempt.pk
         and verification.provider_account_id == attempt.provider_account_id
         and verification.environment == order.environment
@@ -207,7 +234,24 @@ def _same_ready_facts(verification, order, attempt, session, intent, success_eve
         and verification.currency == order.currency
         and verification.price_id == order.stripe_price_id_snapshot
         and verification.product_id == order.stripe_product_id_snapshot
-        and verification.quantity == 1)
+        and verification.quantity == 1
+        and (intent.capture_method == 'automatic' or (
+            charge is not None and verification.capture_method == 'automatic_async'
+            and verification.session_status == session.status
+            and verification.session_payment_status == session.payment_status
+            and verification.intent_status == intent.status
+            and verification.intent_amount_received == intent.amount_received
+            and verification.amount_capturable == intent.amount_capturable
+            and verification.charge_id == charge.id
+            and verification.charge_payment_intent_id == charge.payment_intent_id
+            and verification.charge_account_id == charge.account_id
+            and verification.charge_environment == charge.environment
+            and verification.charge_captured == charge.captured
+            and verification.charge_amount_minor == charge.amount
+            and verification.charge_amount_captured == charge.amount_captured
+            and verification.charge_currency == charge.currency.upper()
+            and verification.charge_amount_refunded == charge.amount_refunded
+            and verification.charge_disputed == charge.disputed)))
 
 
 def reconcile_simulated_payment(*, order_id, provider, finance_connection, provider_event_id=None):
@@ -273,7 +317,7 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         return _record_review(order, attempt, request, finance_connection,
                               'unresolved_contradiction')
     try:
-        session, intent, line, success_event, issue = _provider_facts(order, attempt, request, provider)
+        session, intent, line, success_event, issue, charge = _provider_facts(order, attempt, request, provider)
     except FinancialConflict as exc:
         return _record_review(order, attempt, request, finance_connection, str(exc))
     except KeyError:
@@ -286,6 +330,8 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                               'provider_response_invalid')
     if issue == 'payment_pending':
         return ReconciliationResult('pending', reason=issue)
+    if issue in ('charge_unavailable', 'capture_evidence_incomplete'):
+        return ReconciliationResult('pending', reason=issue)
     event_row = None
     if provider_event_id is not None:
         event_row = PaymentProviderEvent.objects.get(pk=provider_event_id)
@@ -297,13 +343,20 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                                   'webhook_evidence_mismatch')
     paid_at = success_event.created.astimezone(dt_timezone.utc) if success_event else None
     state, reason = ('review', issue) if issue else _file_status(order)
+    capture_key = (f'|{session.status}|{session.payment_status}|{intent.status}|'
+                   f'{intent.amount_received}|{intent.amount_capturable}|{charge.id}|'
+                   f'{charge.payment_intent_id}|{charge.account_id}|{charge.environment}|'
+                   f'{charge.captured}|{charge.amount}|{charge.amount_captured}|'
+                   f'{charge.currency}|{charge.amount_refunded}|{charge.disputed}'
+                   if charge else '')
     source_key = uuid.uuid5(uuid.NAMESPACE_URL,
         f'b03d|{provider.account_id}|test|{session.id}|{intent.id}|'
-        f'{success_event.id if success_event else "missing_success_event"}|{state}|{reason}')
+        f'{success_event.id if success_event else "missing_success_event"}|{state}|{reason}'
+        f'{capture_key}')
     previous_ready = (FinancialVerification.objects.filter(order=order, state='ready').first()
                       if state == 'ready' else None)
     if previous_ready and not _same_ready_facts(previous_ready, order, attempt,
-                                                 session, intent, success_event):
+                                                 session, intent, success_event, charge):
         return _record_identity_review(order, attempt, request, finance_connection,
             session, intent, line, success_event, 'provider_purchase_mismatch')
     if previous_ready:
@@ -311,7 +364,24 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
     else:
         try:
             with finance_connection.cursor() as cursor:
-                cursor.execute("""SELECT public.store_b03d_record(
+                if charge is not None:
+                    cursor.execute("""SELECT public.store_b03d_record_async(
+                    %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
+                    %s::bigint,%s,%s,%s,%s::integer,%s,%s,
+                    %s,%s,%s,%s::bigint,%s::bigint,%s,%s,%s,%s,%s::boolean,
+                    %s::bigint,%s::bigint,%s,%s::bigint,%s::boolean)""",
+                    (str(source_key), order.pk, attempt.pk, event_row.pk if event_row else None,
+                     provider.account_id, order.environment, session.id, intent.id,
+                     success_event.id, paid_at, order.amount_minor, order.currency,
+                     line.price_id, line.product_id, line.quantity, state, reason,
+                     session.status, session.payment_status, intent.status,
+                     intent.amount_received, intent.amount_capturable,
+                     charge.id, charge.payment_intent_id, charge.account_id,
+                     charge.environment, charge.captured, charge.amount,
+                     charge.amount_captured, charge.currency.upper(),
+                     charge.amount_refunded, charge.disputed))
+                else:
+                    cursor.execute("""SELECT public.store_b03d_record(
                     %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
                     %s::bigint,%s,%s,%s,%s::integer,%s,%s)""",
                     (str(source_key), order.pk, attempt.pk, event_row.pk if event_row else None,
@@ -333,7 +403,7 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                 raise
             applied = FinancialVerification.objects.filter(source_key=source_key, state='applied').first()
             if applied and applied.order_id == order.pk and applied.attempt_id == attempt.pk:
-                if not _same_ready_facts(applied, order, attempt, session, intent, success_event):
+                if not _same_ready_facts(applied, order, attempt, session, intent, success_event, charge):
                     raise FinancialConflict('applied_verification_mismatch')
                 observed = _record_identity(finance_connection, applied.pk,
                                             session.customer_email)
@@ -344,7 +414,7 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
             concurrent_ready = (FinancialVerification.objects.filter(order=order,
                 state='ready').first() if state == 'ready' else None)
             if concurrent_ready and _same_ready_facts(concurrent_ready, order, attempt,
-                                                       session, intent, success_event):
+                                                       session, intent, success_event, charge):
                 verification_id = concurrent_ready.pk
             else:
                 raise

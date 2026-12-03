@@ -13,7 +13,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from store.checkout_provider import PriceQuote, ProviderUncertain
-from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
+from store.financial_provider import (ProviderCharge, ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderUnavailable)
 
 
@@ -274,9 +274,28 @@ class StripeTestProvider:
             intent_id, self.account_id, 'test', _time(raw, 'created'),
             _text(raw, 'status'), _text(raw, 'capture_method'),
             _integer(raw, 'amount', positive=True), _integer(raw, 'amount_received'),
-            _text(raw, 'currency').upper())
+            _text(raw, 'currency').upper(),
+            _value(raw, 'amount_capturable'), _id(_value(raw, 'latest_charge')))
         self._intents[intent_id] = intent
         return intent
+
+    def get_charge(self, charge_id):
+        self._account()
+        if not isinstance(charge_id, str) or not charge_id.startswith('ch_'):
+            raise StripeProviderDataError('provider_charge_identity')
+        raw = self._call(self._client.v1.charges.retrieve, charge_id)
+        _test_object(raw)
+        if _text(raw, 'id') != charge_id:
+            raise StripeProviderDataError('provider_charge_identity')
+        captured = _value(raw, 'captured')
+        disputed = _value(raw, 'disputed')
+        if type(captured) is not bool or type(disputed) is not bool:
+            raise StripeProviderDataError('provider_charge_incomplete')
+        return ProviderCharge(
+            charge_id, _id(_value(raw, 'payment_intent')), self.account_id, 'test',
+            captured, _integer(raw, 'amount', positive=True),
+            _integer(raw, 'amount_captured'), _text(raw, 'currency').upper(),
+            _integer(raw, 'amount_refunded'), disputed)
 
     def get_all_lines(self, session_id):
         self._account()

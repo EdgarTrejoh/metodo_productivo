@@ -42,6 +42,22 @@ class ProviderIntent:
     amount: int
     amount_received: int
     currency: str
+    amount_capturable: int | None = None
+    latest_charge_id: str = ''
+
+
+@dataclass(frozen=True)
+class ProviderCharge:
+    id: str
+    payment_intent_id: str
+    account_id: str
+    environment: str
+    captured: bool
+    amount: int
+    amount_captured: int
+    currency: str
+    amount_refunded: int
+    disputed: bool
 
 
 @dataclass(frozen=True)
@@ -66,13 +82,15 @@ class ProviderEvent:
 class SimulatedFinancialProvider:
     """Fixture inmutable por identidad; los fallos se inyectan explícitamente."""
 
-    def __init__(self, *, account_id, environment, sessions, intents, lines, events):
+    def __init__(self, *, account_id, environment, sessions, intents, lines, events,
+                 charges=None):
         self.account_id = account_id
         self.environment = environment
         self.sessions = dict(sessions)
         self.intents = dict(intents)
         self.lines = {key: tuple(value) for key, value in lines.items()}
         self.events = dict(events)
+        self.charges = dict(charges or {})
         self.fail_next = False
         self.calls = []
 
@@ -91,6 +109,9 @@ class SimulatedFinancialProvider:
 
     def get_all_lines(self, session_id):
         return self._get(self.lines, session_id, 'all_lines')
+
+    def get_charge(self, charge_id):
+        return self._get(self.charges, charge_id, 'charge')
 
     def find_success_events(self, intent_id):
         self.calls.append(('success_events', intent_id))

@@ -28,7 +28,7 @@ from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     drain_recovery_outbox, ensure_access, recover_email, resolve_access,
     send_delivery_notice, stream_private_version)
-from store.financial_provider import (ProviderEvent, ProviderIntent, ProviderLine,
+from store.financial_provider import (ProviderCharge, ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
 from store.financial_services import _identity_value, reconcile_simulated_payment, reconcile_test_payment
 from store.stripe_test_provider import StripeTestProvider
@@ -51,9 +51,10 @@ class FinancialConfirmationTests(TransactionTestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
-                           "'0021_recovery_outbox') ORDER BY name")
+                           "'0021_recovery_outbox', '0022_async_capture_evidence') ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
-                '0020_checkout_delivery_identity', '0021_recovery_outbox'])
+                '0020_checkout_delivery_identity', '0021_recovery_outbox',
+                '0022_async_capture_evidence'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
                            "WHERE table_schema='public' "
                            "AND table_name='store_deliveryrecoveryrequest' "
@@ -61,12 +62,17 @@ class FinancialConfirmationTests(TransactionTestCase):
             self.assertEqual(cursor.fetchone(), ('delivery_state',))
             cursor.execute("SELECT to_regclass('public.store_deliveryrecoveryitem')")
             self.assertIsNotNone(cursor.fetchone()[0])
+            cursor.execute("SELECT column_name FROM information_schema.columns "
+                           "WHERE table_schema='public' "
+                           "AND table_name='store_financialverification' "
+                           "AND column_name='charge_amount_captured'")
+            self.assertEqual(cursor.fetchone(), ('charge_amount_captured',))
 
     def assert_partially_reverted_recovery_schema(self):
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
-                           "'0021_recovery_outbox') ORDER BY name")
+                           "'0021_recovery_outbox', '0022_async_capture_evidence') ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
                 '0020_checkout_delivery_identity'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
@@ -155,6 +161,155 @@ class FinancialConfirmationTests(TransactionTestCase):
             self.provider.sessions[self.session_id], customer_email=self.identity_email)
         return reconcile_simulated_payment(order_id=self.order.pk, provider=self.provider,
             finance_connection=finance, provider_event_id=provider_event_id)
+
+    def async_capture(self, **changes):
+        intent = self.provider.intents[self.intent_id]
+        self.provider.intents[self.intent_id] = replace(intent,
+            capture_method='automatic_async', amount_capturable=0,
+            latest_charge_id='ch_synthetic')
+        charge = ProviderCharge('ch_synthetic', self.intent_id, 'acct_synthetic',
+            'test', True, 49900, 49900, 'MXN', 0, False)
+        self.provider.charges['ch_synthetic'] = replace(charge, **changes)
+
+    def test_bl02_async_capture_full_path_and_idempotence(self):
+        self.async_capture()
+        finance = self.role_connection('mp_b03d_test_finance')
+        result = self.reconcile(finance=finance)
+        self.assertEqual(result.state, 'applied')
+        verification = FinancialVerification.objects.get(pk=result.verification_id)
+        self.assertEqual((verification.capture_method, verification.charge_id,
+                          verification.charge_amount_captured,
+                          verification.charge_account_id,
+                          verification.charge_environment),
+                         ('automatic_async', 'ch_synthetic', 49900, 'acct_synthetic', 'test'))
+        self.assertEqual(self.reconcile(finance=finance).entitlement_id, result.entitlement_id)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_async_capture_rejects_contradictory_charge(self):
+        for changes, reason in (
+            ({'captured': False}, 'charge_not_captured'),
+            ({'amount_captured': 49899}, 'charge_amount_mismatch'),
+            ({'amount_refunded': 1}, 'charge_refunded_or_disputed'),
+            ({'disputed': True}, 'charge_refunded_or_disputed'),
+            ({'payment_intent_id': 'pi_other'}, 'charge_correlation_mismatch'),
+            ({'currency': 'USD'}, 'charge_terms_mismatch'),
+            ({'account_id': 'acct_other'}, 'charge_correlation_mismatch'),
+            ({'environment': 'live'}, 'charge_correlation_mismatch'),
+        ):
+            with self.subTest(changes=changes):
+                self.async_capture(**changes)
+                result = self.reconcile()
+                self.assertEqual((result.state, result.reason), ('review', reason))
+                verification = FinancialVerification.objects.get(pk=result.verification_id)
+                self.assertEqual(verification.state, 'review')
+                self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_capture_pending_evidence(self):
+        self.async_capture()
+        self.provider.charges.clear()
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason), ('pending', 'charge_unavailable'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_identity_absent_holds_delivery(self):
+        self.async_capture()
+        self.identity_email = None
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason), ('review', 'identity_absent'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_identity_invalid_holds_delivery(self):
+        self.async_capture()
+        self.identity_email = 'invalid address'
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason), ('review', 'identity_invalid'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_identity_contradiction_holds_delivery(self):
+        self.async_capture()
+        self.identity_email = None
+        self.assertEqual(self.reconcile().reason, 'identity_absent')
+        self.identity_email = 'later@example.invalid'
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason), ('review', 'identity_conflict'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_intent_and_charge_preconditions(self):
+        self.async_capture()
+        intent = self.provider.intents[self.intent_id]
+        for facts, reason in (
+            ({'amount_received': 49899}, 'amount_received_mismatch'),
+            ({'amount_capturable': 1}, 'amount_capturable_mismatch'),
+        ):
+            with self.subTest(facts=facts):
+                self.provider.intents[self.intent_id] = replace(intent, **facts)
+                result = self.reconcile()
+                self.assertEqual((result.state, result.reason), ('review', reason))
+                self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.provider.intents[self.intent_id] = intent
+
+    def test_bl02_async_sql_revalidates_and_restricts_financial_authority(self):
+        self.async_capture()
+        finance = self.role_connection('mp_b03d_test_finance')
+        web = self.role_connection('mp_b03d_test_web')
+        signature = ('public.store_b03d_record_async(uuid,bigint,bigint,bigint,text,text,'
+            'text,text,text,timestamptz,bigint,text,text,text,integer,text,text,'
+            'text,text,text,bigint,bigint,text,text,text,text,boolean,bigint,bigint,text,bigint,boolean)')
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT has_function_privilege(current_user, %s, %s)',
+                           (signature, 'EXECUTE'))
+            self.assertTrue(cursor.fetchone()[0])
+            cursor.execute('SELECT EXISTS(SELECT 1 FROM pg_proc p, '
+                           'LATERAL aclexplode(p.proacl) a WHERE p.oid=%s::regprocedure '
+                           "AND a.grantee=0 AND a.privilege_type='EXECUTE')", (signature,))
+            self.assertFalse(cursor.fetchone()[0])
+        with web.cursor() as cursor:
+            cursor.execute('SELECT has_function_privilege(current_user, %s, %s)',
+                           (signature, 'EXECUTE'))
+            self.assertFalse(cursor.fetchone()[0])
+        args = (uuid.uuid4(), self.order.pk, self.attempt_id, None,
+            'acct_synthetic', 'test', self.session_id, self.intent_id, 'evt_success',
+            self.success_time, 49900, 'MXN', 'price_synthetic', 'prod_synthetic',
+            1, 'ready', '', 'complete', 'paid', 'succeeded', 49900, 0,
+            'ch_synthetic', self.intent_id, 'acct_synthetic', 'test', False,
+            49900, 49900, 'MXN', 0, False)
+        query = 'SELECT public.store_b03d_record_async(' + ','.join(['%s'] * len(args)) + ')'
+        with finance.cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'async capture evidence is not conforming'):
+                cursor.execute(query, args)
+        with web.cursor() as cursor:
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                cursor.execute(query, args)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_async_concurrent_reconciliation_grants_once(self):
+        self.async_capture()
+        finance = [self.role_connection('mp_b03d_test_finance') for _ in range(2)]
+        barrier = Barrier(2)
+
+        def worker(finance_connection):
+            barrier.wait(timeout=5)
+            try:
+                return reconcile_simulated_payment(order_id=self.order.pk,
+                    provider=self.provider, finance_connection=finance_connection)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(worker, finance))
+        self.assertEqual([result.state for result in results], ['applied', 'applied'])
+        self.assertEqual(len({result.entitlement_id for result in results}), 1)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_async_evidence_blocks_automatic_schema_reversal(self):
+        self.async_capture()
+        self.assertEqual(self.reconcile().state, 'applied')
+        with self.assertRaisesRegex(RuntimeError, 'async evidence exists'):
+            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+        self.assert_current_recovery_schema()
+        self.assertEqual(FinancialVerification.objects.get(order=self.order).capture_method,
+                         'automatic_async')
 
     def _ready_without_identity(self, finance):
         # Prueba SQL de bajo nivel: simula una READY histórica anterior a la evidencia.
@@ -446,7 +601,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                           connection.introspection.table_names())
             self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
         finally:
-            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_rollback_refuses_identity_evidence(self):
@@ -461,7 +616,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
                 verification=ready).count(), 1)
         finally:
-            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_open_checkout_does_not_record_absent_identity(self):
@@ -1450,7 +1605,9 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         acquired_version, download_attempt)), b'synthetic checkout file')
                     download_attempt.refresh_from_db()
                     self.assertEqual(download_attempt.state, 'completed')
-                    historical_verification = FinancialVerification.objects.get(
+                    historical_verification = FinancialVerification.objects.only(
+                        'id', 'state', 'source_key', 'paid_at', 'price_id', 'product_id',
+                        'success_event_id').get(
                         pk=historical_verification_id)
                     baseline = (
                         tuple(getattr(order, name) for name in (
@@ -1498,7 +1655,8 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                            pending_order.stripe_price_id_snapshot,
                            pending_order.stripe_product_id_snapshot, 1, 'ready', ''))
                         pending_verification_id = cursor.fetchone()[0]
-                    pending_verification = FinancialVerification.objects.get(
+                    pending_verification = FinancialVerification.objects.only(
+                        'id', 'state', 'source_key', 'paid_at', 'price_id', 'product_id').get(
                         pk=pending_verification_id)
                     pending_order.refresh_from_db()
                     pending_baseline = (
@@ -1512,9 +1670,11 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         list(OrderAuditEvent.objects.filter(order=pending_order).order_by('pk')
                             .values_list('pk', 'action', 'reason', 'correlation_id')),
                     )
-                    call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
+                    call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
                     order.refresh_from_db()
                     historical_verification.refresh_from_db()
+                    self.assertIsNone(historical_verification.capture_method)
+                    self.assertIsNone(historical_verification.charge_id)
                     entitlement.refresh_from_db()
                     access.refresh_from_db()
                     download_attempt.refresh_from_db()
@@ -1543,6 +1703,8 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                     self.assertEqual(completed_count(access), 1)
                     pending_order.refresh_from_db()
                     pending_verification.refresh_from_db()
+                    self.assertIsNone(pending_verification.capture_method)
+                    self.assertIsNone(pending_verification.charge_id)
                     self.assertEqual((
                         tuple(getattr(pending_order, name) for name in (
                             'state', 'buyer_email', 'amount_minor', 'currency',
@@ -1614,4 +1776,4 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         order_id=pending_order.pk).exists())
         finally:
             # Keep the test database on the current graph for runner teardown.
-            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0022', verbosity=0, interactive=False)

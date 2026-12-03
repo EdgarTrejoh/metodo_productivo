@@ -496,6 +496,22 @@ class FinancialVerification(models.Model):
     success_event_id = models.CharField(max_length=255, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     paid_at_source = models.CharField(max_length=60, blank=True)
+    capture_method = models.CharField(max_length=24, null=True, blank=True)
+    session_status = models.CharField(max_length=20, null=True, blank=True)
+    session_payment_status = models.CharField(max_length=20, null=True, blank=True)
+    intent_status = models.CharField(max_length=20, null=True, blank=True)
+    intent_amount_received = models.PositiveBigIntegerField(null=True, blank=True)
+    amount_capturable = models.PositiveBigIntegerField(null=True, blank=True)
+    charge_id = models.CharField(max_length=255, null=True, blank=True)
+    charge_payment_intent_id = models.CharField(max_length=255, null=True, blank=True)
+    charge_account_id = models.CharField(max_length=100, null=True, blank=True)
+    charge_environment = models.CharField(max_length=4, null=True, blank=True)
+    charge_captured = models.BooleanField(null=True, blank=True)
+    charge_amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    charge_amount_captured = models.PositiveBigIntegerField(null=True, blank=True)
+    charge_currency = models.CharField(max_length=3, null=True, blank=True)
+    charge_amount_refunded = models.PositiveBigIntegerField(null=True, blank=True)
+    charge_disputed = models.BooleanField(null=True, blank=True)
     amount_minor = models.PositiveBigIntegerField()
     currency = models.CharField(max_length=3)
     price_id = models.CharField(max_length=100)
@@ -515,6 +531,8 @@ class FinancialVerification(models.Model):
             models.CheckConstraint(condition=Q(amount_minor__gt=0), name='store_fin_amount_positive'),
             models.CheckConstraint(condition=Q(currency='MXN'), name='store_fin_mxn'),
             models.CheckConstraint(condition=Q(quantity=1), name='store_fin_one_item'),
+            models.CheckConstraint(condition=Q(capture_method__isnull=True) |
+                Q(capture_method='automatic_async'), name='store_fin_capture_method'),
             models.CheckConstraint(condition=Q(state='review') | (Q(paid_at__isnull=False) & ~Q(success_event_id='')),
                 name='store_fin_success_has_time'),
             models.CheckConstraint(condition=(Q(paid_at__isnull=True) & Q(paid_at_source='')) |
