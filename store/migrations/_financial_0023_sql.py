@@ -216,7 +216,7 @@ END $$;
 
 OPERATIONS = """
 CREATE OR REPLACE FUNCTION public.store_bl02_claim_investigation(p_id bigint)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE v_case public.store_financialinvestigation%ROWTYPE;
 BEGIN
@@ -228,16 +228,16 @@ BEGIN
        v_case.state='requested' OR
        (v_case.state='pending' AND v_case.claimed_at < now()-interval '1 minute') OR
        (v_case.state='claimed' AND v_case.lease_until < now())) THEN
-    RETURN false;
+    RETURN NULL;
   END IF;
   UPDATE public.store_financialinvestigation SET state='claimed',
     claimed_at=now(),lease_until=now()+interval '2 minutes',
     retry_count=retry_count+1 WHERE id=p_id;
-  RETURN true;
+  RETURN v_case.retry_count + 1;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.store_bl02_finish_investigation(
-  p_id bigint,p_state text,p_result text,p_verification bigint)
+  p_id bigint,p_claim bigint,p_state text,p_result text,p_verification bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE v_case public.store_financialinvestigation%ROWTYPE;
@@ -248,10 +248,22 @@ BEGIN
     RAISE EXCEPTION 'BL-02: unauthorized investigation result';
   END IF;
   SELECT * INTO v_case FROM public.store_financialinvestigation WHERE id=p_id FOR UPDATE;
-  IF v_case.state <> 'claimed' OR v_case.lease_until < now()
+  IF v_case.state <> 'claimed' OR v_case.retry_count <> p_claim
+     OR p_claim IS NULL OR v_case.lease_until <= now()
      OR (p_verification IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM public.store_financialverification f
-       WHERE f.id=p_verification AND f.order_id=v_case.order_id)) THEN
+       LEFT JOIN public.store_paymentproviderevent e
+         ON e.id=v_case.provider_event_id
+       WHERE f.id=p_verification AND (
+         (v_case.order_id IS NOT NULL AND f.order_id=v_case.order_id)
+         OR (v_case.order_id IS NULL AND v_case.provider_event_id IS NOT NULL
+             AND e.order_id=f.order_id AND e.attempt_id=f.attempt_id
+             AND e.provider_account_id=f.provider_account_id
+             AND e.environment=f.environment
+             AND e.external_object_id=f.session_id
+             AND (e.claimed_payment_intent_id=''
+                  OR e.claimed_payment_intent_id=f.payment_intent_id))
+       ))) THEN
     RAISE EXCEPTION 'BL-02: investigation claim is not current';
   END IF;
   UPDATE public.store_financialinvestigation SET state=p_state,
@@ -260,11 +272,65 @@ BEGIN
     WHERE id=p_id;
   INSERT INTO public.store_financialinvestigationobservation
     (investigation_id,attempt_number,state,result_code,verification_id,observed_at)
-  VALUES (p_id,v_case.retry_count,p_state,p_result,p_verification,now());
+  VALUES (p_id,p_claim,p_state,p_result,p_verification,now());
+END $$;
+
+CREATE OR REPLACE FUNCTION public.store_bl02_record_requery(
+  p_event bigint,p_applied bigint,p_identity_key uuid,p_digest text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE v_order bigint; v_attempt bigint; v_id bigint;
+        v_check public.store_financialverification%ROWTYPE;
+        v_event public.store_paymentproviderevent%ROWTYPE;
+BEGIN
+  IF NOT pg_has_role(session_user,'mp_b03d_executor_test','member')
+     OR p_digest !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'BL-02: unauthorized financial requery';
+  END IF;
+  SELECT order_id,attempt_id INTO v_order,v_attempt
+    FROM public.store_financialverification WHERE id=p_applied;
+  PERFORM 1 FROM public.store_order WHERE id=v_order FOR UPDATE;
+  PERFORM 1 FROM public.store_paymentattempt WHERE id=v_attempt FOR UPDATE;
+  PERFORM 1 FROM public.store_checkoutrequest WHERE attempt_id=v_attempt FOR UPDATE;
+  SELECT * INTO v_check FROM public.store_financialverification
+    WHERE id=p_applied FOR UPDATE;
+  SELECT * INTO v_event FROM public.store_paymentproviderevent
+    WHERE id=p_event FOR UPDATE;
+  IF v_check.state<>'applied' OR v_event.state NOT IN
+       ('pending_reconciliation','corroborated')
+     OR v_event.order_id<>v_order OR v_event.attempt_id<>v_attempt
+     OR v_event.provider_account_id<>v_check.provider_account_id
+     OR v_event.environment<>v_check.environment
+     OR v_event.external_object_id<>v_check.session_id
+     OR NOT EXISTS (
+       SELECT 1 FROM public.store_checkoutdeliveryidentity i
+       JOIN public.store_order o ON o.id=v_order
+       WHERE i.observation_key=p_identity_key AND i.verification_id=p_applied
+         AND i.result='valid' AND i.email=o.buyer_email
+         AND i.observed_at>=v_event.received_at) THEN
+    RAISE EXCEPTION 'BL-02: financial requery is not correlated';
+  END IF;
+  SELECT id INTO v_id FROM public.store_orderauditevent
+    WHERE order_id=v_order AND attempt_id=v_attempt
+      AND action='late_event_requery' AND correlation_id=p_identity_key
+      AND reason=p_digest AND occurred_at>=v_event.received_at
+    ORDER BY id LIMIT 1;
+  IF v_id IS NULL THEN
+    IF v_event.state='corroborated' THEN
+      RAISE EXCEPTION 'BL-02: corroborated event has no matching requery';
+    END IF;
+    INSERT INTO public.store_orderauditevent
+      (order_id,attempt_id,operation_id,subject,actor,actor_ref,action,
+       from_state,to_state,reason,correlation_id,occurred_at)
+    VALUES (v_order,v_attempt,gen_random_uuid(),'attempt','system','finance_test',
+            'late_event_requery','applied','corroboration_ready',p_digest,
+            p_identity_key,now()) RETURNING id INTO v_id;
+  END IF;
+  RETURN v_id;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.store_bl02_corrob_event(
-  p_event bigint,p_applied bigint) RETURNS boolean
+  p_event bigint,p_applied bigint,p_identity_key uuid,p_requery bigint) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE v_order bigint; v_attempt bigint;
         v_check public.store_financialverification%ROWTYPE;
@@ -284,7 +350,15 @@ BEGIN
     WHERE id=p_event FOR UPDATE;
   IF v_event.state='corroborated' THEN
     RETURN v_check.state='applied' AND v_event.order_id=v_order
-       AND v_event.attempt_id=v_attempt;
+       AND v_event.attempt_id=v_attempt AND EXISTS (
+         SELECT 1 FROM public.store_checkoutdeliveryidentity i
+         WHERE i.observation_key=p_identity_key AND i.verification_id=v_check.id
+           AND i.result='valid' AND i.observed_at>=v_event.received_at)
+       AND EXISTS (
+         SELECT 1 FROM public.store_orderauditevent a
+         WHERE a.id=p_requery AND a.order_id=v_order AND a.attempt_id=v_attempt
+           AND a.action='late_event_requery' AND a.correlation_id=p_identity_key
+           AND a.occurred_at>=v_event.received_at);
   END IF;
   IF v_check.state <> 'applied' OR v_event.state <> 'pending_reconciliation'
      OR v_event.event_type NOT IN
@@ -303,6 +377,27 @@ BEGIN
          AND v_event.claimed_amount_minor <> v_check.amount_minor)
      OR (v_event.claimed_currency <> '' AND v_event.claimed_currency <> v_check.currency)
      OR (v_event.claimed_payment_status <> '' AND v_event.claimed_payment_status <> 'paid')
+     OR NOT EXISTS (
+       SELECT 1 FROM public.store_checkoutdeliveryidentity i
+       JOIN public.store_order o ON o.id=v_order
+       WHERE i.observation_key=p_identity_key AND i.verification_id=v_check.id
+         AND i.result='valid' AND i.email=o.buyer_email
+         AND i.observed_at>=v_event.received_at)
+     OR NOT EXISTS (
+       SELECT 1 FROM public.store_orderauditevent a
+       WHERE a.id=p_requery AND a.order_id=v_order AND a.attempt_id=v_attempt
+         AND a.action='late_event_requery' AND a.correlation_id=p_identity_key
+         AND a.occurred_at>=v_event.received_at
+         AND a.reason ~ '^[0-9a-f]{64}$')
+     OR EXISTS (
+       SELECT 1 FROM public.store_checkoutdeliveryidentity i
+       JOIN public.store_financialverification f ON f.id=i.verification_id
+       WHERE f.order_id=v_order AND f.attempt_id=v_attempt
+         AND f.provider_account_id=v_check.provider_account_id
+         AND f.environment=v_check.environment
+         AND f.session_id=v_check.session_id
+         AND f.payment_intent_id=v_check.payment_intent_id
+         AND i.result<>'valid')
      OR NOT EXISTS (SELECT 1 FROM public.store_deliveryentitlement d
          WHERE d.order_id=v_order AND d.source_attempt_id=v_attempt
            AND d.paid_at=v_check.paid_at) THEN
@@ -406,6 +501,7 @@ def install(apps, schema_editor):
         cursor.execute('REVOKE ALL ON SEQUENCE public.store_financialinvestigationobservation_id_seq FROM PUBLIC')
         cursor.execute('GRANT SELECT, INSERT ON public.store_financialinvestigationobservation TO mp_b03d_owner')
         cursor.execute('GRANT USAGE, SELECT ON SEQUENCE public.store_financialinvestigationobservation_id_seq TO mp_b03d_owner')
+        cursor.execute('GRANT SELECT ON public.store_orderauditevent TO mp_b03d_owner')
         cursor.execute(CASE_GUARD)
         cursor.execute(OBSERVATION_GUARD)
         cursor.execute(RESTRICTED)
@@ -417,8 +513,9 @@ def install(apps, schema_editor):
             'public.store_bl02_resolve_conflict(bigint,bigint,uuid)',
             'public.store_bl02_record_incident(bigint,bigint,bigint,uuid,text)',
             'public.store_bl02_claim_investigation(bigint)',
-            'public.store_bl02_finish_investigation(bigint,text,text,bigint)',
-            'public.store_bl02_corrob_event(bigint,bigint)',
+            'public.store_bl02_finish_investigation(bigint,bigint,text,text,bigint)',
+            'public.store_bl02_record_requery(bigint,bigint,uuid,text)',
+            'public.store_bl02_corrob_event(bigint,bigint,uuid,bigint)',
         ):
             cursor.execute(f'ALTER FUNCTION {signature} OWNER TO mp_b03d_owner')
             cursor.execute(f'REVOKE ALL ON FUNCTION {signature} FROM PUBLIC')
@@ -453,6 +550,11 @@ def uninstall(apps, schema_editor):
         if has_observation_table:
             cursor.execute('SELECT EXISTS(SELECT 1 FROM public.store_financialinvestigationobservation)')
             has_cases = has_cases or cursor.fetchone()[0]
+        cursor.execute("SELECT EXISTS(SELECT 1 FROM public.store_paymentproviderevent "
+                       "WHERE state='corroborated')")
+        has_corrob = cursor.fetchone()[0]
+        if has_corrob:
+            raise RuntimeError('BL-02: corroborated event evidence exists; review rollback')
         if has_cases:
             raise RuntimeError('BL-02: investigation evidence exists; suspend grants and review rollback')
         confirm = _function(cursor, 'public.store_b03d_confirm(bigint)')
@@ -461,7 +563,10 @@ def uninstall(apps, schema_editor):
         evidence = _function(cursor, 'public.store_b03c_evidence_guard()')
         cursor.execute(_event_guard(evidence, forward=False))
         for signature in (
-            'public.store_bl02_corrob_event(bigint,bigint)',
+            'public.store_bl02_corrob_event(bigint,bigint,uuid,bigint)',
+            'public.store_bl02_corrob_event(bigint,bigint,uuid)',
+            'public.store_bl02_record_requery(bigint,bigint,uuid,text)',
+            'public.store_bl02_finish_investigation(bigint,bigint,text,text,bigint)',
             'public.store_bl02_finish_investigation(bigint,text,text,bigint)',
             'public.store_bl02_claim_investigation(bigint)',
             'public.store_bl02_record_incident(bigint,bigint,bigint,uuid,text)',
@@ -477,4 +582,5 @@ def uninstall(apps, schema_editor):
                                'public.store_financialinvestigationobservation')
                 cursor.execute(f'DROP FUNCTION IF EXISTS {signature}')
             else:
-                cursor.execute(f'DROP FUNCTION {signature}')
+                cursor.execute(f'DROP FUNCTION IF EXISTS {signature}')
+        cursor.execute('REVOKE SELECT ON public.store_orderauditevent FROM mp_b03d_owner')

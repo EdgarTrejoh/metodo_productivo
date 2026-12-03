@@ -13,12 +13,12 @@ def process_investigation(case_id, *, provider, finance_connection,
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_bl02_claim_investigation(%s::bigint)',
                            (case_id,))
-            claimed = cursor.fetchone()[0]
+            claim_number = cursor.fetchone()[0]
         finance_connection.commit()
     except Exception:
         finance_connection.rollback()
         raise
-    if not claimed:
+    if claim_number is None:
         return False
     case = FinancialInvestigation.objects.select_related('provider_event').get(pk=case_id)
     state = FinancialInvestigation.State.REVIEW
@@ -57,8 +57,8 @@ def process_investigation(case_id, *, provider, finance_connection,
     try:
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_bl02_finish_investigation('
-                           '%s::bigint,%s,%s,%s::bigint)',
-                           (case_id, state, reason, verification_id))
+                           '%s::bigint,%s::bigint,%s,%s,%s::bigint)',
+                           (case_id, claim_number, state, reason, verification_id))
         finance_connection.commit()
     except Exception:
         finance_connection.rollback()

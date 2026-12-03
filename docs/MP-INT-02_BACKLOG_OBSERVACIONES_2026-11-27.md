@@ -1,5 +1,20 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## BL-02A.4 RI V2 — Correcciones aisladas (3 de diciembre de 2026)
+
+**Base:** `f624b2d`; laboratorio `mpbl01b1lab`. La revisión independiente del diff previo acreditó 116,138 bytes, 1,944 líneas, 15 archivos y SHA-256 coincidente. Cinco escenarios se reprodujeron antes de corregirlos: rechazo de verificación válida para caso iniciado por evento, reclamación vencida sin fencing, ausencia de reconsulta completa para orden pagada `automatic`, corroboración pese a identidad contradictoria y reversión que llegaba a fallar por constraint al existir un evento corroborado. La frontera administrativa se comprobó por HTTP y SQL.
+
+| Hallazgo | Resultado y corrección |
+| --- | --- |
+| RI-A4-01 | La cabecera del caso conserva `order_id=NULL` cuando el objetivo original es un evento. El cierre ahora admite sólo una verificación que coincide exactamente con la correlación acreditada del evento (orden, intento, cuenta, entorno, Session y PaymentIntent declarado). Una verificación ajena se rechaza; investigar no confirma ni concede. |
+| RI-A4-02 | La reclamación devuelve `retry_count` monotónico; el cierre exige ese número y lease vigente. Un worker vencido no puede concluir el intento de otro. Las consultas al proveedor permanecen fuera de transacciones. |
+| RI-A4-03 | La investigación explícita de una orden `PAID` reconsulta los hechos financieros también para `automatic`; conserva el contrato histórico de captura y registra una contradicción como incidencia sin alterar el derecho. |
+| RI-A4-04 | Una contradicción de identidad impide marcar el webhook tardío como corroborado. La función restringida exige observación nueva de identidad y constancia durable de reconsulta financiera saneada en `OrderAuditEvent`, vinculadas al evento y a la verificación aplicada. La repetición conforme reutiliza esa constancia. La autenticidad de la consulta externa sigue siendo responsabilidad del rol financiero, como en B-03D; PostgreSQL valida la evidencia persistida y la correlación, no llama a Stripe. |
+| RI-A4-05 | La reversión de 0023 rechaza expresamente eventos `corroborated`, incluso con tablas de investigación vacías. Las pruebas restauran y comprueban la migración hoja y el esquema físico. |
+| RI-A4-06 | Admin deniega GET/POST sin permiso y reservas sin permiso específico; la creación permitida fija actor y estado desde la sesión autenticada y OTP. PostgreSQL impide al rol web resolver o confirmar, pero su permiso INSERT permite atribuir un `requested_by_id` arbitrario al llamar SQL directamente e incluso crear una reserva: **riesgo estructural de procedencia y disponibilidad**. Antes de producción se propone sustituir INSERT directo por una función de solicitud con contexto de identidad verificable o un canal separado; requiere decisión de arquitectura. No se ampliaron sus permisos en este incremento. |
+
+**Pruebas focalizadas:** 12/12 PostgreSQL, sin omisiones, salida 0, duración total 26.697 s, evidencia `C:\Users\edgat\AppData\Local\Temp\BL02A4_RI_V2_FOCAL_FINAL_2026-12-03.txt`, SHA-256 `9670597BFFE5C1B6F4A0FB4CC72D842C64C2D37D08AD95307E5322D083E6612F`. La salida de reproducción anterior a los ajustes se conserva en `BL02A4_RI_V2_REPRO_2026-12-03.txt`. Sólo se modificó la migración 0023 aún aislada, su auxiliar SQL, el conciliador, el procesador individual y pruebas. No se ejecutó la suite integral ni se activó 0023 en 8777/8778. OBS-02, OBS-29 y OBS-34 siguen pendientes de aceptación funcional.
+
 ## BL-02A.4 — Implementación aislada de excepciones (3 de diciembre de 2026)
 
 **Decisiones autorizadas:** D-BL02-09 (investigación individual y reserva selectiva), D-BL02-10 (resolución expresa de contradicciones subsanables), D-BL02-11 (incidencias posteriores a la concesión), D-BL02-12 (evento tardío corroborado) y D-BL02-13 (migración aditiva 0023). Se implementaron exclusivamente en `mpbl01b1lab`; no se activaron en 8777/8778. Las órdenes 5/6 y los eventos históricos 19/30/36/38 no se modificaron.

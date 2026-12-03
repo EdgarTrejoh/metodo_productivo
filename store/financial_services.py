@@ -1,5 +1,7 @@
 """Conciliación B-03D local con proveedor simulado y rol SQL separado."""
 
+import hashlib
+import json
 import uuid
 import re
 import psycopg
@@ -59,10 +61,10 @@ def _identity_value(email):
     return 'valid', normalized
 
 
-def _record_identity(finance_connection, verification_id, email):
+def _record_identity_with_key(finance_connection, verification_id, email, *, source=''):
     result, normalized = _identity_value(email)
-    key = uuid.uuid5(uuid.NAMESPACE_URL,
-        f'bl01-identity|{verification_id}|{result}|{normalized}')
+    material = f'bl01-identity|{verification_id}|{result}|{normalized}'
+    key = uuid.uuid5(uuid.NAMESPACE_URL, material + (f'|{source}' if source else ''))
     try:
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_bl01_record_identity(%s::bigint,%s::uuid,%s,%s)',
@@ -73,7 +75,11 @@ def _record_identity(finance_connection, verification_id, email):
     except Exception:
         finance_connection.rollback()
         raise
-    return evaluated
+    return evaluated, key
+
+
+def _record_identity(finance_connection, verification_id, email):
+    return _record_identity_with_key(finance_connection, verification_id, email)[0]
 
 
 def _record_postgrant_incident(finance_connection, verification, reason,
@@ -92,6 +98,26 @@ def _record_postgrant_incident(finance_connection, verification, reason,
     except Exception:
         finance_connection.rollback()
         raise
+
+
+def _requery_digest(session, intent, line, event, charge):
+    """Audit digest of authenticated financial facts, without buyer identity."""
+    facts = (
+        session.id, session.account_id, session.environment, session.status,
+        session.payment_status, session.payment_intent_id, session.amount_total,
+        session.currency, intent.id, intent.status, intent.capture_method,
+        intent.amount, intent.amount_received, intent.amount_capturable,
+        intent.latest_charge_id, line.price_id, line.product_id, line.quantity,
+        line.amount_total, line.currency, event.id, event.type, event.object_id,
+        event.account_id, event.environment, event.created.isoformat(),
+        None if charge is None else (
+            charge.id, charge.payment_intent_id, charge.account_id,
+            charge.environment, charge.captured, charge.amount,
+            charge.amount_captured, charge.currency, charge.amount_refunded,
+            charge.disputed),
+    )
+    return hashlib.sha256(json.dumps(facts, separators=(',', ':'),
+                                     ensure_ascii=True).encode('ascii')).hexdigest()
 
 
 def _provider_facts(order, attempt, request, provider):
@@ -339,7 +365,8 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         verification = FinancialVerification.objects.get(order=order, state='applied')
         postgrant_issue = ''
         checked_facts = False
-        if verification.capture_method == 'automatic_async' or provider_event_id is not None:
+        if (verification.capture_method == 'automatic_async' or provider_event_id is not None
+                or not allow_confirmation):
             attempt = PaymentAttempt.objects.get(pk=verification.attempt_id)
             request = CheckoutRequest.objects.get(attempt=attempt)
             checked_charge = None
@@ -401,20 +428,31 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                     or session.payment_intent_id != verification.payment_intent_id
                     or session.client_reference_id != str(order.public_id)):
                 raise FinancialConflict('provider_purchase_mismatch')
-            identity_result = _record_identity(finance_connection, verification.pk,
-                                               session.customer_email)
+            identity_result, identity_key = _record_identity_with_key(
+                finance_connection, verification.pk, session.customer_email,
+                source=f'late-event-{provider_event_id}' if provider_event_id else '')
         else:
             identity_result = ''
+            identity_key = None
         with finance_connection.cursor() as cursor:
             cursor.execute('SELECT public.store_b03d_confirm(%s::bigint)', (verification.pk,))
             if cursor.fetchone()[0] != entitlement.pk:
                 raise FinancialConflict('applied_entitlement_mismatch')
         finance_connection.commit()
-        if provider_event_id is not None and not postgrant_issue and checked_facts:
+        if (provider_event_id is not None and not postgrant_issue and checked_facts
+                and identity_result == 'valid'):
             try:
                 with finance_connection.cursor() as cursor:
-                    cursor.execute('SELECT public.store_bl02_corrob_event(%s::bigint,%s::bigint)',
-                                   (provider_event_id, verification.pk))
+                    cursor.execute('SELECT public.store_bl02_record_requery('
+                                   '%s::bigint,%s::bigint,%s::uuid,%s)',
+                                   (provider_event_id, verification.pk, str(identity_key),
+                                    _requery_digest(checked_session, checked_intent,
+                                        checked_line, checked_event, checked_charge)))
+                    requery_id = cursor.fetchone()[0]
+                    cursor.execute('SELECT public.store_bl02_corrob_event('
+                                   '%s::bigint,%s::bigint,%s::uuid,%s::bigint)',
+                                   (provider_event_id, verification.pk, str(identity_key),
+                                    requery_id))
                     cursor.fetchone()
                 finance_connection.commit()
             except Exception:
