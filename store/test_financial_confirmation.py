@@ -2,11 +2,12 @@
 
 import tempfile
 import uuid
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from threading import Barrier, Event
+from threading import Barrier, Event, current_thread
 from unittest.mock import Mock, patch
 
 import psycopg
@@ -209,11 +210,18 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.async_capture()
         self.provider.charges.clear()
         result = self.reconcile()
-        self.assertEqual((result.state, result.reason), ('pending', 'charge_unavailable'))
+        self.assertEqual((result.state, result.reason), ('pending_delivery', 'charge_unavailable'))
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
         self.provider.get_charge = Mock(side_effect=ProviderEvidenceIncomplete('synthetic'))
         result = self.reconcile()
-        self.assertEqual((result.state, result.reason), ('pending', 'charge_incomplete'))
+        self.assertEqual((result.state, result.reason), ('pending_delivery', 'charge_incomplete'))
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], amount_capturable=None)
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason),
+                         ('pending_delivery', 'capture_evidence_incomplete'))
+        self.assertEqual(FinancialVerification.objects.filter(order=self.order,
+            state='pending_delivery').count(), 3)
 
     def test_bl02_async_identity_absent_holds_delivery(self):
         self.async_capture()
@@ -338,6 +346,177 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
         self.file.write_bytes(b'synthetic checkout file')
         self.assertEqual(self.reconcile().state, 'applied')
+
+    def test_bl02_ready_async_cannot_be_reused_as_automatic(self):
+        self.async_capture()
+        with patch('store.financial_services._record_identity',
+                   side_effect=RuntimeError('synthetic interruption')):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic interruption'):
+                self.reconcile()
+        self.assertEqual(FinancialVerification.objects.get(order=self.order).state, 'ready')
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], capture_method='automatic')
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason),
+                         ('review', 'provider_purchase_mismatch'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_ready_automatic_cannot_be_reused_as_async(self):
+        with patch('store.financial_services._record_identity',
+                   side_effect=RuntimeError('synthetic interruption')):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic interruption'):
+                self.reconcile()
+        self.assertIsNone(FinancialVerification.objects.get(order=self.order).capture_method)
+        self.async_capture()
+        result = self.reconcile()
+        self.assertEqual((result.state, result.reason),
+                         ('review', 'provider_purchase_mismatch'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_later_capture_contradiction_blocks_earlier_ready(self):
+        self.async_capture()
+        with patch('store.financial_services._record_identity',
+                   side_effect=RuntimeError('synthetic interruption')):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic interruption'):
+                self.reconcile()
+        favorable = self.provider.charges['ch_synthetic']
+        self.provider.charges['ch_synthetic'] = replace(favorable, amount_refunded=49900)
+        contradictory = self.reconcile()
+        self.assertEqual((contradictory.state, contradictory.reason),
+                         ('review', 'charge_refunded_or_disputed'))
+        self.provider.charges['ch_synthetic'] = favorable
+        held = self.reconcile()
+        self.assertEqual((held.state, held.reason), ('review', 'financial_conflict'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_incomplete_charge_keeps_durable_paid_observation(self):
+        self.async_capture()
+        self.provider.charges.clear()
+        pending = self.reconcile()
+        self.assertEqual((pending.state, pending.reason),
+                         ('pending_delivery', 'charge_unavailable'))
+        observed = FinancialVerification.objects.get(pk=pending.verification_id)
+        self.assertEqual((observed.state, observed.paid_at, observed.payment_intent_id),
+                         ('pending_delivery', self.success_time, self.intent_id))
+        self.assertEqual(CheckoutDeliveryIdentity.objects.get(
+            verification=observed).result, 'valid')
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.async_capture()
+        applied = self.reconcile()
+        self.assertEqual(applied.state, 'applied')
+        self.assertEqual(FinancialVerification.objects.get(pk=observed.pk).state,
+                         'pending_delivery')
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02_postgrant_refund_records_review_without_revocation(self):
+        self.async_capture()
+        first = self.reconcile()
+        self.assertEqual(first.state, 'applied')
+        self.provider.charges['ch_synthetic'] = replace(
+            self.provider.charges['ch_synthetic'], amount_refunded=49900)
+        later = self.reconcile()
+        self.assertEqual((later.state, later.reason, later.entitlement_id),
+                         ('applied', 'charge_refunded_or_disputed', first.entitlement_id))
+        self.assertEqual(FinancialVerification.objects.filter(
+            order=self.order, state='review',
+            reason_code='charge_refunded_or_disputed').count(), 1)
+        self.assertEqual(self.reconcile().entitlement_id, first.entitlement_id)
+        self.assertEqual(FinancialVerification.objects.filter(
+            order=self.order, state='review',
+            reason_code='charge_refunded_or_disputed').count(), 1)
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+
+    def _race_async_ready_against(self, contradictory_provider):
+        from store import financial_services
+        finance = [self.role_connection('mp_b03d_test_finance') for _ in range(2)]
+        ready = Event()
+        release = Event()
+        record_identity = financial_services._record_identity
+
+        def pause_after_ready(*args, **kwargs):
+            result = record_identity(*args, **kwargs)
+            if current_thread().name.startswith('favorable'):
+                ready.set()
+                if not release.wait(timeout=10):
+                    raise RuntimeError('synthetic race timeout')
+            return result
+
+        def reconcile(provider, finance_connection):
+            try:
+                return reconcile_simulated_payment(order_id=self.order.pk,
+                    provider=provider, finance_connection=finance_connection)
+            finally:
+                connections.close_all()
+
+        with patch('store.financial_services._record_identity', side_effect=pause_after_ready):
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix='favorable') as good:
+                with ThreadPoolExecutor(max_workers=1, thread_name_prefix='contradictory') as bad:
+                    future = good.submit(reconcile, self.provider, finance[0])
+                    self.assertTrue(ready.wait(timeout=10))
+                    contrary = bad.submit(reconcile, contradictory_provider,
+                                          finance[1]).result(timeout=15)
+                    release.set()
+                    favorable = future.result(timeout=15)
+        return favorable, contrary
+
+    def test_bl02_concurrent_refund_blocks_ready_before_grant(self):
+        self.async_capture()
+        contrary = deepcopy(self.provider)
+        contrary.charges['ch_synthetic'] = replace(
+            contrary.charges['ch_synthetic'], amount_refunded=49900)
+        favorable, contradictory = self._race_async_ready_against(contrary)
+        self.assertEqual((contradictory.state, contradictory.reason),
+                         ('review', 'charge_refunded_or_disputed'))
+        self.assertEqual((favorable.state, favorable.reason),
+                         ('review', 'financial_conflict'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_concurrent_capture_method_change_blocks_ready(self):
+        self.async_capture()
+        contrary = deepcopy(self.provider)
+        contrary.intents[self.intent_id] = replace(
+            contrary.intents[self.intent_id], capture_method='automatic')
+        favorable, contradictory = self._race_async_ready_against(contrary)
+        self.assertEqual((contradictory.state, contradictory.reason),
+                         ('review', 'provider_purchase_mismatch'))
+        self.assertEqual((favorable.state, favorable.reason),
+                         ('review', 'financial_conflict'))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_same_async_key_rejects_different_state_and_facts(self):
+        self.async_capture()
+        with patch('store.financial_services._record_identity',
+                   side_effect=RuntimeError('synthetic interruption')):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic interruption'):
+                self.reconcile()
+        ready = FinancialVerification.objects.get(order=self.order)
+        args = (ready.source_key, self.order.pk, self.attempt_id, None,
+            'acct_synthetic', 'test', self.session_id, self.intent_id, 'evt_success',
+            self.success_time, 49900, 'MXN', 'price_synthetic', 'prod_synthetic',
+            1, 'review', 'charge_refunded_or_disputed', 'complete', 'paid',
+            'succeeded', 49900, 0, 'ch_synthetic', self.intent_id,
+            'acct_synthetic', 'test', True, 49900, 49900, 'MXN', 49900, False)
+        query = 'SELECT public.store_b03d_record_async(' + ','.join(['%s'] * len(args)) + ')'
+        with self.role_connection('mp_b03d_test_finance').cursor() as cursor:
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'conflicting async verification key'):
+                cursor.execute(query, args)
+        self.assertEqual(FinancialVerification.objects.filter(order=self.order).count(), 1)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02_periodic_and_webhook_observe_same_incomplete_charge(self):
+        self.async_capture()
+        self.provider.charges.clear()
+        periodic = self.reconcile()
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+            order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        webhook = self.reconcile(provider_event_id=event.pk)
+        self.assertEqual((periodic.state, webhook.state),
+                         ('pending_delivery', 'pending_delivery'))
+        self.assertEqual(FinancialVerification.objects.filter(order=self.order,
+            state='pending_delivery').count(), 2)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
 
     def _ready_without_identity(self, finance):
         # Prueba SQL de bajo nivel: simula una READY histórica anterior a la evidencia.

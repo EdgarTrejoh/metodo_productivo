@@ -17,6 +17,7 @@ from django.core import mail
 from django.core.mail import get_connection
 from django.core.management import call_command
 from django.db import connection, connections
+from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -71,6 +72,30 @@ class RecoveryEligibilityTests(SimpleTestCase):
 
 class RecoveryOutboxTests(TransactionTestCase):
     databases = {'default'}
+
+    def restore_store_leaf(self):
+        leaves = MigrationExecutor(connection).loader.graph.leaf_nodes('store')
+        self.assertEqual(len(leaves), 1)
+        call_command('migrate', 'store', leaves[0][1], verbosity=0, interactive=False)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
+                           "AND name IN ('0020_checkout_delivery_identity', "
+                           "'0021_recovery_outbox', '0022_async_capture_evidence') "
+                           "ORDER BY name")
+            self.assertEqual([row[0] for row in cursor.fetchall()], [
+                '0020_checkout_delivery_identity', '0021_recovery_outbox',
+                '0022_async_capture_evidence'])
+            cursor.execute("SELECT column_name FROM information_schema.columns "
+                           "WHERE table_schema='public' AND "
+                           "((table_name='store_deliveryrecoveryrequest' "
+                           "AND column_name='delivery_state') OR "
+                           "(table_name='store_financialverification' "
+                           "AND column_name='charge_amount_captured')) "
+                           "ORDER BY table_name")
+            self.assertEqual([row[0] for row in cursor.fetchall()],
+                             ['delivery_state', 'charge_amount_captured'])
+            cursor.execute("SELECT to_regclass('public.store_deliveryrecoveryitem')")
+            self.assertIsNotNone(cursor.fetchone()[0])
 
     @classmethod
     def setUpClass(cls):
@@ -545,8 +570,8 @@ class RecoveryOutboxTests(TransactionTestCase):
                     order.file_sha256_snapshot, access.entitlement.expires_at,
                     access.entitlement.download_limit, access.token_generation,
                     completed_count(access), historical.email_sha256, historical.accepted)
-        call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
         try:
+            call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
             call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
             order.refresh_from_db()
             access.entitlement.refresh_from_db()
@@ -560,12 +585,27 @@ class RecoveryOutboxTests(TransactionTestCase):
             self.assertEqual((historical.delivery_state, historical.send_attempts,
                               historical.items.count()), ('none', 0, 0))
         finally:
-            call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
+            self.restore_store_leaf()
 
     def test_0021_reverse_refuses_prepared_batch(self):
         self.make_access()
         self.assertTrue(recover_email(self.email, 'source-reverse'))
         batch = self.latest_batch()
-        with self.assertRaisesRegex(RuntimeError, 'no se puede descartar evidencia'):
-            call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
-        self.assertEqual(DeliveryRecoveryItem.objects.filter(request=batch).count(), 1)
+        try:
+            with self.assertRaisesRegex(RuntimeError, 'no se puede descartar evidencia'):
+                call_command('migrate', 'store', '0020', verbosity=0, interactive=False)
+            self.assertEqual(DeliveryRecoveryItem.objects.filter(request=batch).count(), 1)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
+                               "AND name IN ('0021_recovery_outbox', "
+                               "'0022_async_capture_evidence') ORDER BY name")
+                self.assertEqual([row[0] for row in cursor.fetchall()],
+                                 ['0021_recovery_outbox'])
+                cursor.execute("SELECT column_name FROM information_schema.columns "
+                               "WHERE table_name='store_financialverification' "
+                               "AND column_name='charge_amount_captured'")
+                self.assertIsNone(cursor.fetchone())
+                cursor.execute("SELECT to_regclass('public.store_deliveryrecoveryitem')")
+                self.assertIsNotNone(cursor.fetchone()[0])
+        finally:
+            self.restore_store_leaf()

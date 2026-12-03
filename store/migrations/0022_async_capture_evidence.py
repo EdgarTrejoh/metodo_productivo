@@ -38,8 +38,20 @@ BEGIN
   SELECT * INTO v_attempt FROM public.store_paymentattempt WHERE id=p_attempt FOR UPDATE;
   SELECT * INTO v_request FROM public.store_checkoutrequest WHERE attempt_id=p_attempt FOR UPDATE;
   IF v_order.id IS NULL OR v_attempt.id IS NULL OR v_request.id IS NULL
-     OR v_attempt.order_id <> v_order.id OR v_order.state <> 'awaiting_payment'
-     OR v_attempt.state <> 'session_open' OR v_request.state <> 'bound'
+     OR v_attempt.order_id <> v_order.id OR v_request.state <> 'bound'
+     OR NOT (
+       (v_order.state='awaiting_payment' AND v_attempt.state='session_open')
+       OR (p_state='review' AND v_order.state='paid'
+           AND v_attempt.state='succeeded' AND v_attempt.payment_intent_id=p_intent
+           AND v_order.paid_at IS NOT DISTINCT FROM p_paid_at
+           AND EXISTS (SELECT 1 FROM public.store_financialverification applied
+             JOIN public.store_deliveryentitlement entitlement
+               ON entitlement.order_id=applied.order_id
+             WHERE applied.order_id=p_order AND applied.attempt_id=p_attempt
+               AND applied.state='applied' AND applied.session_id=p_session
+               AND applied.payment_intent_id=p_intent
+               AND applied.success_event_id=p_success_event
+               AND entitlement.source_attempt_id=p_attempt)))
      OR v_request.session_id <> p_session OR v_attempt.checkout_session_id <> p_session
      OR v_attempt.provider_account_id <> p_account
      OR v_attempt.environment <> p_environment OR v_order.environment <> p_environment
@@ -85,10 +97,18 @@ BEGIN
     WHERE source_key=p_key FOR UPDATE;
   IF v_existing.id IS NOT NULL THEN
     IF v_existing.order_id <> p_order OR v_existing.attempt_id <> p_attempt
+       OR v_existing.provider_account_id IS DISTINCT FROM p_account
+       OR v_existing.environment IS DISTINCT FROM p_environment
        OR v_existing.session_id <> p_session OR v_existing.payment_intent_id <> p_intent
        OR v_existing.success_event_id <> p_success_event
        OR v_existing.paid_at IS DISTINCT FROM p_paid_at
        OR v_existing.provider_event_id IS DISTINCT FROM p_event
+       OR v_existing.amount_minor IS DISTINCT FROM p_amount
+       OR v_existing.currency IS DISTINCT FROM p_currency
+       OR v_existing.price_id IS DISTINCT FROM p_price
+       OR v_existing.product_id IS DISTINCT FROM p_product
+       OR v_existing.quantity IS DISTINCT FROM p_quantity
+       OR v_existing.reason_code IS DISTINCT FROM p_reason
        OR v_existing.capture_method IS DISTINCT FROM 'automatic_async'
        OR v_existing.session_status IS DISTINCT FROM p_session_status
        OR v_existing.session_payment_status IS DISTINCT FROM p_session_payment
@@ -105,7 +125,8 @@ BEGIN
        OR v_existing.charge_currency IS DISTINCT FROM p_charge_currency
        OR v_existing.charge_amount_refunded IS DISTINCT FROM p_refunded
        OR v_existing.charge_disputed IS DISTINCT FROM p_disputed
-       OR v_existing.state NOT IN ('review','pending_delivery','ready','applied') THEN
+       OR NOT (v_existing.state=p_state OR
+               (p_state='ready' AND v_existing.state='applied')) THEN
       RAISE EXCEPTION 'B-03D: conflicting async verification key';
     END IF;
     RETURN v_existing.id;
@@ -155,6 +176,21 @@ CAPTURE_GUARD = """     OR (v_check.capture_method = 'automatic_async' AND (
           OR v_check.charge_disputed IS DISTINCT FROM false))
 """
 
+FINANCIAL_CONFLICT_GUARD = """  IF EXISTS (
+    SELECT 1 FROM public.store_financialverification issue
+    WHERE issue.order_id=v_order.id AND issue.attempt_id=v_attempt.id
+      AND issue.session_id=v_check.session_id AND issue.state='review'
+      AND issue.reason_code IN (
+        'capture_method_mismatch','amount_received_mismatch',
+        'provider_purchase_mismatch','charge_correlation_mismatch',
+        'charge_terms_mismatch','charge_refunded_or_disputed',
+        'amount_capturable_mismatch','charge_not_captured',
+        'charge_amount_mismatch','capture_evidence_changed')
+  ) THEN
+    RAISE EXCEPTION 'B-03D: financial contradiction requires review';
+  END IF;
+"""
+
 NEW_FIELDS = ('capture_method', 'session_status', 'session_payment_status',
               'intent_status', 'intent_amount_received', 'amount_capturable', 'charge_id',
               'charge_payment_intent_id', 'charge_account_id', 'charge_environment',
@@ -193,6 +229,10 @@ def install(apps, schema_editor):
         confirm = _replace_once(confirm,
             "     OR v_order.file_key_snapshot='' OR v_order.file_revision_snapshot=''",
             CAPTURE_GUARD + "     OR v_order.file_key_snapshot='' OR v_order.file_revision_snapshot=''")
+        confirm = _replace_once(confirm,
+            "  IF v_check.state <> 'ready' OR v_check.reason_code <> ''",
+            FINANCIAL_CONFLICT_GUARD +
+            "  IF v_check.state <> 'ready' OR v_check.reason_code <> ''")
         cursor.execute(confirm)
 
 
@@ -205,6 +245,7 @@ def uninstall(apps, schema_editor):
         if cursor.fetchone()[0]:
             raise RuntimeError('BL-02A: async evidence exists; preserve it and suspend grants')
         confirm = _function(cursor, 'public.store_b03d_confirm(bigint)')
+        confirm = _replace_once(confirm, FINANCIAL_CONFLICT_GUARD, '')
         confirm = _replace_once(confirm, CAPTURE_GUARD, '')
         cursor.execute(confirm)
         verification_guard = _function(cursor, 'public.store_b03d_verification_guard()')

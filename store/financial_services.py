@@ -238,7 +238,8 @@ def _same_ready_facts(verification, order, attempt, session, intent, success_eve
         and verification.price_id == order.stripe_price_id_snapshot
         and verification.product_id == order.stripe_product_id_snapshot
         and verification.quantity == 1
-        and (intent.capture_method == 'automatic' or (
+        and ((intent.capture_method == 'automatic'
+              and verification.capture_method is None) or (
             charge is not None and verification.capture_method == 'automatic_async'
             and verification.session_status == session.status
             and verification.session_payment_status == session.payment_status
@@ -255,6 +256,27 @@ def _same_ready_facts(verification, order, attempt, session, intent, success_eve
             and verification.charge_currency == charge.currency.upper()
             and verification.charge_amount_refunded == charge.amount_refunded
             and verification.charge_disputed == charge.disputed)))
+
+
+def _record_async_verification(cursor, *, key, order, attempt, event_row,
+                               session, intent, line, success_event, charge,
+                               state, reason):
+    cursor.execute("""SELECT public.store_b03d_record_async(
+        %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
+        %s::bigint,%s,%s,%s,%s::integer,%s,%s,
+        %s,%s,%s,%s::bigint,%s::bigint,%s,%s,%s,%s,%s::boolean,
+        %s::bigint,%s::bigint,%s,%s::bigint,%s::boolean)""",
+        (str(key), order.pk, attempt.pk, event_row.pk if event_row else None,
+         attempt.provider_account_id, order.environment, session.id, intent.id,
+         success_event.id, success_event.created.astimezone(dt_timezone.utc),
+         order.amount_minor, order.currency, line.price_id, line.product_id,
+         line.quantity, state, reason, session.status, session.payment_status,
+         intent.status, intent.amount_received, intent.amount_capturable,
+         charge.id, charge.payment_intent_id, charge.account_id,
+         charge.environment, charge.captured, charge.amount,
+         charge.amount_captured, charge.currency.upper(),
+         charge.amount_refunded, charge.disputed))
+    return cursor.fetchone()[0]
 
 
 def reconcile_simulated_payment(*, order_id, provider, finance_connection, provider_event_id=None):
@@ -285,6 +307,39 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
     if order.state == Order.State.PAID:
         entitlement = DeliveryEntitlement.objects.get(order=order)
         verification = FinancialVerification.objects.get(order=order, state='applied')
+        postgrant_issue = ''
+        if verification.capture_method == 'automatic_async':
+            attempt = PaymentAttempt.objects.get(pk=verification.attempt_id)
+            request = CheckoutRequest.objects.get(attempt=attempt)
+            try:
+                checked_session, checked_intent, checked_line, checked_event, issue, checked_charge = (
+                    _provider_facts(order, attempt, request, provider))
+            except (ProviderUnavailable, FinancialConflict, KeyError, ValueError):
+                checked_charge = None
+            if checked_charge is not None and checked_event is not None:
+                postgrant_issue = issue or (
+                    '' if _same_ready_facts(verification, order, attempt, checked_session,
+                                            checked_intent, checked_event, checked_charge)
+                    else 'capture_evidence_changed')
+                if postgrant_issue:
+                    key = uuid.uuid5(uuid.NAMESPACE_URL,
+                        f'b03d-postgrant|{verification.pk}|{checked_charge.id}|'
+                        f'{checked_charge.payment_intent_id}|{checked_charge.account_id}|'
+                        f'{checked_charge.environment}|{checked_charge.captured}|'
+                        f'{checked_charge.amount}|{checked_charge.amount_captured}|'
+                        f'{checked_charge.currency}|{checked_charge.amount_refunded}|'
+                        f'{checked_charge.disputed}|{postgrant_issue}')
+                    try:
+                        with finance_connection.cursor() as cursor:
+                            _record_async_verification(cursor, key=key, order=order,
+                                attempt=attempt, event_row=None, session=checked_session,
+                                intent=checked_intent, line=checked_line,
+                                success_event=checked_event, charge=checked_charge,
+                                state='review', reason=postgrant_issue)
+                        finance_connection.commit()
+                    except Exception:
+                        finance_connection.rollback()
+                        raise
         # Una observación posterior se conserva, sin revocar una concesión aplicada.
         try:
             session = provider.get_session(verification.session_id)
@@ -307,7 +362,8 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                 raise FinancialConflict('applied_entitlement_mismatch')
         finance_connection.commit()
         return ReconciliationResult('applied', verification.pk, entitlement.pk,
-                                    'identity_conflict' if identity_result == 'conflict' else '')
+                                    'identity_conflict' if identity_result == 'conflict'
+                                    else postgrant_issue)
     attempt = PaymentAttempt.objects.get(order=order, state=PaymentAttempt.State.SESSION_OPEN)
     request = CheckoutRequest.objects.get(attempt=attempt, state=CheckoutRequest.State.BOUND)
     if order.environment != 'test' or order.state != Order.State.AWAITING_PAYMENT:
@@ -333,8 +389,6 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                               'provider_response_invalid')
     if issue == 'payment_pending':
         return ReconciliationResult('pending', reason=issue)
-    if issue in ('charge_unavailable', 'charge_incomplete', 'capture_evidence_incomplete'):
-        return ReconciliationResult('pending', reason=issue)
     event_row = None
     if provider_event_id is not None:
         event_row = PaymentProviderEvent.objects.get(pk=provider_event_id)
@@ -345,13 +399,19 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
             return _record_review(order, attempt, request, finance_connection,
                                   'webhook_evidence_mismatch')
     paid_at = success_event.created.astimezone(dt_timezone.utc) if success_event else None
-    state, reason = ('review', issue) if issue else _file_status(order)
+    if issue in ('charge_unavailable', 'charge_incomplete', 'capture_evidence_incomplete'):
+        state, reason = 'pending_delivery', issue
+    else:
+        state, reason = ('review', issue) if issue else _file_status(order)
     capture_key = (f'|{session.status}|{session.payment_status}|{intent.status}|'
                    f'{intent.amount_received}|{intent.amount_capturable}|{charge.id}|'
                    f'{charge.payment_intent_id}|{charge.account_id}|{charge.environment}|'
                    f'{charge.captured}|{charge.amount}|{charge.amount_captured}|'
                    f'{charge.currency}|{charge.amount_refunded}|{charge.disputed}'
-                   if charge else '')
+                   if charge else ('|automatic_async|capture_incomplete'
+                                   if intent.capture_method == 'automatic_async' else ''))
+    if intent.capture_method == 'automatic_async':
+        capture_key += f'|provider_event:{event_row.pk if event_row else "periodic"}'
     source_key = uuid.uuid5(uuid.NAMESPACE_URL,
         f'b03d|{provider.account_id}|test|{session.id}|{intent.id}|'
         f'{success_event.id if success_event else "missing_success_event"}|{state}|{reason}'
@@ -368,21 +428,11 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         try:
             with finance_connection.cursor() as cursor:
                 if charge is not None:
-                    cursor.execute("""SELECT public.store_b03d_record_async(
-                    %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
-                    %s::bigint,%s,%s,%s,%s::integer,%s,%s,
-                    %s,%s,%s,%s::bigint,%s::bigint,%s,%s,%s,%s,%s::boolean,
-                    %s::bigint,%s::bigint,%s,%s::bigint,%s::boolean)""",
-                    (str(source_key), order.pk, attempt.pk, event_row.pk if event_row else None,
-                     provider.account_id, order.environment, session.id, intent.id,
-                     success_event.id, paid_at, order.amount_minor, order.currency,
-                     line.price_id, line.product_id, line.quantity, state, reason,
-                     session.status, session.payment_status, intent.status,
-                     intent.amount_received, intent.amount_capturable,
-                     charge.id, charge.payment_intent_id, charge.account_id,
-                     charge.environment, charge.captured, charge.amount,
-                     charge.amount_captured, charge.currency.upper(),
-                     charge.amount_refunded, charge.disputed))
+                    verification_id = _record_async_verification(cursor,
+                        key=source_key, order=order, attempt=attempt,
+                        event_row=event_row, session=session, intent=intent,
+                        line=line, success_event=success_event, charge=charge,
+                        state=state, reason=reason)
                 else:
                     cursor.execute("""SELECT public.store_b03d_record(
                     %s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s,%s::timestamptz,
@@ -391,7 +441,7 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
                      provider.account_id, order.environment, session.id, intent.id,
                      success_event.id if success_event else '', paid_at, order.amount_minor,
                      order.currency, line.price_id, line.product_id, line.quantity, state, reason))
-                verification_id = cursor.fetchone()[0]
+                    verification_id = cursor.fetchone()[0]
             finance_connection.commit()
         except psycopg.Error as exc:
             finance_connection.rollback()
@@ -449,6 +499,9 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         finance_connection.commit()
     except psycopg.errors.RaiseException as exc:
         finance_connection.rollback()
+        if 'B-03D: financial contradiction requires review' in str(exc):
+            return ReconciliationResult('review', verification_id,
+                                        reason='financial_conflict')
         if 'B-03D: confirmation requires reconciliation' not in str(exc):
             raise
         latest_identity = _record_identity(finance_connection, verification_id,
