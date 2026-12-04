@@ -191,6 +191,12 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.addCleanup(conn.close)
         return conn
 
+    def _restart_request(self):
+        return RequestFactory().post('/tienda/reiniciar/', {
+            'expected_order': str(self.order.public_id),
+            'expected_intent': str(self.order.creation_key),
+        })
+
     def reconcile(self, *, provider_event_id=None, finance=None):
         finance = finance or self.role_connection('mp_b03d_test_finance')
         self.provider.sessions[self.session_id] = replace(
@@ -576,7 +582,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         self._expired_session()
         close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
             finance_connection=finance)
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
         response = restart_checkout(request, self.product.slug)
@@ -585,7 +591,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         body = event_body(session_id=self.session_id, operation_id=self.operation,
                           order_id=self.order.public_id)
         receive_authenticated_event(body, signed(body), CONFIG)
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
         self.assertEqual(restart_checkout(request, self.product.slug).status_code, 409)
@@ -597,7 +603,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             finance_connection=finance)
         session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
-        restart_request = RequestFactory().post('/tienda/reiniciar/')
+        restart_request = self._restart_request()
         restart_request.session = session
         self.assertEqual(restart_checkout(restart_request, self.product.slug).status_code, 302)
         detail_request = RequestFactory().get('/tienda/producto/')
@@ -636,7 +642,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             provider=self.provider, finance_connection=finance)
         session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
-        restart_request = RequestFactory().post('/tienda/reiniciar/')
+        restart_request = self._restart_request()
         restart_request.session = session
         self.assertEqual(restart_checkout(restart_request, self.product.slug).status_code, 302)
         detail_request = RequestFactory().get('/tienda/producto/')
@@ -685,7 +691,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             provider=self.provider, finance_connection=finance)
         session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = session
         self.assertEqual(restart_checkout(request, self.product.slug).status_code, 302)
         detail_request = RequestFactory().get('/tienda/producto/')
@@ -694,9 +700,9 @@ class FinancialConfirmationTests(TransactionTestCase):
             store_detail_view(detail_request, self.product.slug)
         intention = session[f'checkout_intent_{self.product.pk}']
         self.assertEqual(intention['predecessor_order_id'], self.order.pk)
-        repeated = RequestFactory().post('/tienda/reiniciar/')
+        repeated = self._restart_request()
         repeated.session = session
-        self.assertEqual(restart_checkout(repeated, self.product.slug).status_code, 302)
+        self.assertEqual(restart_checkout(repeated, self.product.slug).status_code, 409)
         self.assertEqual(session[f'checkout_intent_{self.product.pk}']['creation_key'],
                          intention['creation_key'])
         new_order = create_order(product_id=self.product.pk,
@@ -708,7 +714,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             provider=self.provider, finance_connection=finance).reason,
             'partial_payment_after_unpaid_closure')
         self.assertFalse(PaymentProviderEvent.objects.filter(order=self.order).exists())
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {f'checkout_intent_{self.product.pk}': {
             'creation_key': str(self.order.creation_key)}}
         self.assertEqual(restart_checkout(request, self.product.slug).status_code, 409)
@@ -1543,7 +1549,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             + '?pedido=' + str(self.order.public_id) + '&estado=cancelado')
         self.assertContains(page, 'Compra confirmada')
         self.assertNotContains(page, 'correo enviado')
-        self.assertNotContains(page, 'const maxChecks = 20;')
+        self.assertNotContains(page, '/static/store_result.js')
         self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
         self.product.status = 'draft'
         self.product.save()
@@ -1590,6 +1596,64 @@ class FinancialConfirmationTests(TransactionTestCase):
         issue = self.client.get(url).json()
         self.assertEqual((issue['state'], issue['can_restart']), ('issue', False))
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02c_closed_with_pending_paid_event_requires_review(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key)}
+        session.save()
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=self.role_connection('mp_b03d_test_finance'))
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        self.assertEqual(event.state, PaymentProviderEvent.State.PENDING)
+        response = self.client.get(reverse('store_result_status')).json()
+        self.assertEqual((response['state'], response['can_restart']),
+                         ('issue', False))
+
+    def test_bl02c_closed_with_active_hold_requires_review(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session.save()
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=self.role_connection('mp_b03d_test_finance'))
+        self._bl02_case(kind='hold', order=self.order)
+        response = self.client.get(reverse('store_result_status')).json()
+        self.assertEqual((response['state'], response['can_restart']),
+                         ('issue', False))
+
+    def test_bl02c_negative_evidence_review_does_not_claim_payment_or_impago(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session.save()
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], status='canceled',
+            amount_received=1, amount_capturable=0)
+        self.provider.events.clear()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider,
+            finance_connection=self.role_connection('mp_b03d_test_finance')).state,
+            'review')
+        response = self.client.get(reverse('store_result_status')).json()
+        self.assertEqual(response['state'], 'issue')
+        self.assertNotIn('confirmado', response['message'])
+        self.assertNotIn('sin pago', response['message'])
+
+    def test_bl02c_historical_grant_remains_confirmed_with_late_review(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session.save()
+        self.assertEqual(self.reconcile().state, 'applied')
+        entitlement = DeliveryEntitlement.objects.get(order=self.order)
+        self._bl02_case(kind='incident', order=self.order)
+        response = self.client.get(reverse('store_result_status')).json()
+        self.assertEqual(response['state'], 'confirmed')
+        self.assertTrue(DeliveryEntitlement.objects.filter(pk=entitlement.pk).exists())
 
     def test_bl01_historical_ready_without_identity_is_requeried(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -1853,7 +1917,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         previous = {'creation_key': str(self.order.creation_key),
                     'operation_id': str(self.operation), 'request_key': str(self.key),
                     'product_id': self.product.pk}
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {f'checkout_intent_{self.product.pk}': previous}
         response = restart_checkout(request, self.product.slug)
         self.assertEqual(response.status_code, 302)
@@ -1884,7 +1948,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         previous = {'creation_key': str(self.order.creation_key),
                     'operation_id': str(self.operation), 'request_key': str(self.key),
                     'product_id': self.product.pk}
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {f'checkout_intent_{self.product.pk}': previous}
         self.assertEqual(restart_checkout(request, self.product.slug).status_code, 409)
         self.assertEqual(request.session[f'checkout_intent_{self.product.pk}'], previous)
@@ -1899,7 +1963,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         previous = {'creation_key': str(self.order.creation_key),
                     'operation_id': str(self.operation), 'request_key': str(self.key),
                     'product_id': self.product.pk}
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         session_key = f'checkout_intent_{self.product.pk}'
         request.session = {session_key: previous}
         self.assertEqual(restart_checkout(request, self.product.slug).status_code, 409)
@@ -1912,7 +1976,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         previous = {'creation_key': str(self.order.creation_key),
                     'operation_id': str(self.operation), 'request_key': str(self.key),
                     'product_id': self.product.pk}
-        request = RequestFactory().post('/tienda/reiniciar/')
+        request = self._restart_request()
         request.session = {session_key: previous}
         gate = Barrier(2)
 

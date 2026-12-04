@@ -246,6 +246,8 @@ class CheckoutPublicIntentTests(TestCase):
                 response = browser.post(reverse('store_checkout', args=[product.slug]),
                     {'intent': intent['creation_key'], 'csrfmiddlewaretoken': csrf})
             self.assertEqual(response.status_code, 409)
+            self.assertContains(response, 'name="expected_order"', status_code=409)
+            self.assertContains(response, 'name="expected_intent"', status_code=409)
             order = Order.objects.get(creation_key=intent['creation_key'])
             self.assertEqual(CheckoutRequest.objects.get(attempt__order=order).state,
                              CheckoutRequest.State.UNCERTAIN)
@@ -262,6 +264,7 @@ class CheckoutPublicIntentTests(TestCase):
             response = self.client.post(reverse('store_checkout', args=[product.slug]),
                                         {'intent': str(uuid.uuid4()), 'email': 'forged@example.invalid'})
             self.assertEqual(response.status_code, 409)
+            self.assertNotContains(response, 'name="expected_order"', status_code=409)
             self.assertEqual(Order.objects.count(), before)
 
 

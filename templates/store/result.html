@@ -1,9 +1,17 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Estado del pedido | Método Productivo{% endblock %}
 {% block content %}
 <section class="interior-main store-result" aria-labelledby="store-result-title">
   <h1 id="store-result-title">Estado de tu pedido</h1>
-  {% if missing %}
+  {% if choices %}
+    <h2>Selecciona la compra que quieres consultar</h2>
+    <p>Esta sesión contiene varias compras. Selecciona la referencia correspondiente; el retorno de Checkout no determina el estado del pago.</p>
+    <ul>
+      {% for choice in choices %}<li><a href="{% url 'store_result' %}?pedido={{ choice.public_id }}">{{ choice.product_name_snapshot }} · {{ choice.public_id }}</a></li>{% endfor %}
+    </ul>
+    <a href="{% url 'store_recover' %}">Recuperar una compra</a>
+  {% elif missing %}
     <p>No hay una operación disponible para consultar en esta sesión.</p>
     <a href="{% url 'store' %}">Volver a la tienda</a>
   {% else %}
@@ -23,46 +31,15 @@
       <a href="{% url 'store' %}">Volver a la tienda</a>
     </div>
     <form id="store-result-restart" method="post" action="{% url 'store_restart_checkout' order.product.slug %}"{% if not projection.can_restart %} hidden{% endif %}>
-      {% csrf_token %}<button type="submit">Iniciar una compra nueva</button>
+      {% csrf_token %}<input type="hidden" name="expected_order" value="{{ order.public_id }}">
+      <input type="hidden" name="expected_intent" value="{{ order.creation_key }}">
+      <button type="submit">Iniciar una compra nueva</button>
     </form>
   {% endif %}
 </section>
 {% endblock %}
 {% block extra_scripts %}
-{% if not missing and not projection.terminal %}
-<script>
-(() => {
-  const panel = document.getElementById('store-result-state');
-  const title = document.getElementById('store-result-state-title');
-  const message = document.getElementById('store-result-message');
-  const update = document.getElementById('store-result-update');
-  const restart = document.getElementById('store-result-restart');
-  let checks = 0;
-  const maxChecks = 20;
-  async function refresh() {
-    checks += 1;
-    try {
-      const response = await fetch(panel.dataset.statusUrl, {
-        credentials: 'same-origin', cache: 'no-store', headers: {'Accept': 'application/json'}
-      });
-      if (!response.ok) throw new Error('temporary');
-      const status = await response.json();
-      title.textContent = status.title;
-      message.textContent = status.message;
-      restart.hidden = !status.can_restart;
-      update.textContent = '';
-      if (status.terminal) return;
-    } catch (_) {
-      update.textContent = 'No se pudo actualizar el estado en este momento. Puedes consultarlo de nuevo.';
-    }
-    if (checks < maxChecks) {
-      window.setTimeout(refresh, 3000);
-    } else {
-      update.textContent = 'Terminó la actualización automática. Puedes consultar el estado de nuevo.';
-    }
-  }
-  window.setTimeout(refresh, 3000);
-})();
-</script>
+{% if order and not projection.terminal %}
+<script src="{% static 'store_result.js' %}" defer></script>
 {% endif %}
 {% endblock %}

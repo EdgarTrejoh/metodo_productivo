@@ -1,3 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}Compra pendiente | Método Productivo{% endblock %}
-{% block content %}<main class="interior-main"><h1>No se pudo continuar la compra</h1><p>{{ message }}</p><p>Un pedido pendiente puede continuar en conciliación. Revisa tu correo antes de iniciar otro pago.</p>{% if product %}<form method="post" action="{% url 'store_restart_checkout' product.slug %}">{% csrf_token %}<button type="submit">Iniciar una compra nueva</button></form>{% endif %}<a href="{% url 'store' %}">Volver a la tienda</a></main>{% endblock %}
+{% block content %}
+<main class="interior-main">
+  <h1>No se pudo continuar la compra</h1>
+  <p>{{ message }}</p>
+  <p>Un pedido pendiente puede continuar en conciliación. Revisa tu correo antes de iniciar otro pago.</p>
+  {% if restart_order %}
+    <form method="post" action="{% url 'store_restart_checkout' product.slug %}">
+      {% csrf_token %}
+      <input type="hidden" name="expected_order" value="{{ restart_order.public_id }}">
+      <input type="hidden" name="expected_intent" value="{{ restart_order.creation_key }}">
+      <button type="submit">Iniciar una compra nueva</button>
+    </form>
+  {% endif %}
+  <a href="{% url 'store' %}">Volver a la tienda</a>
+</main>
+{% endblock %}

@@ -74,6 +74,7 @@ def checkout(request, slug):
             or not intention.get('operation_id') or not intention.get('request_key')):
         return render(request, 'store/checkout_error.html',
                       {'message': 'La intención de compra no corresponde a esta sesión y producto.'}, status=409)
+    order = None
     try:
         order = create_order(product_id=product.pk,
             creation_key=uuid.UUID(intention['creation_key']), environment='test',
@@ -94,7 +95,8 @@ def checkout(request, slug):
             return_origin=settings.CHECKOUT_RETURN_ORIGIN)
     except (CheckoutPending, InvalidOrderOperation, OrderConflict, StripeProviderDataError, FileVersionError) as exc:
         return render(request, 'store/checkout_error.html',
-                      {'message': str(exc), 'product': product}, status=409)
+                      {'message': str(exc), 'product': product,
+                       'restart_order': order}, status=409)
     return redirect(result.url)
 
 
@@ -124,6 +126,14 @@ def restart_checkout(request, slug):
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
     session_key = f'checkout_intent_{product.pk}'
     intention = request.session.get(session_key)
+    try:
+        expected_order = uuid.UUID(request.POST.get('expected_order'))
+        expected_intent = uuid.UUID(request.POST.get('expected_intent'))
+    except (TypeError, ValueError, AttributeError):
+        return HttpResponse(status=409)
+    if (not isinstance(intention, dict)
+            or intention.get('creation_key') != str(expected_intent)):
+        return HttpResponse(status=409)
     predecessor_id = None
     if isinstance(intention, dict) and intention.get('creation_key'):
         with transaction.atomic():
@@ -131,6 +141,8 @@ def restart_checkout(request, slug):
                 creation_key=intention['creation_key'], product=product).first()
             if order is None:
                 return redirect('store_detail', slug=slug)
+            if order.public_id != expected_order:
+                return HttpResponse(status=409)
             paid_and_granted, safely_closed = _restart_eligibility(order)
             if not (paid_and_granted or safely_closed):
                 return render(request, 'store/checkout_error.html',
@@ -148,19 +160,44 @@ def _result_url(order):
     return reverse('store_result') + '?pedido=' + str(order.public_id)
 
 
+def _session_result_orders(request):
+    references = request.session.get('checkout_result_orders', [])
+    if not isinstance(references, list):
+        references = []
+    references = references[-20:] + [request.session.get('last_checkout_order')]
+    identifiers = []
+    for reference in references:
+        try:
+            identifiers.append(uuid.UUID(reference))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    orders = {order.public_id: order for order in
+        Order.objects.select_related('product').filter(public_id__in=identifiers)}
+    current_intents = {}
+    for key, value in request.session.items():
+        if not key.startswith('checkout_intent_') or not isinstance(value, dict):
+            continue
+        try:
+            current_intents[uuid.UUID(value.get('creation_key'))] = value.get('product_id')
+        except (TypeError, ValueError, AttributeError):
+            continue
+    for order in Order.objects.select_related('product').filter(
+            creation_key__in=current_intents):
+        if current_intents[order.creation_key] == order.product_id:
+            orders[order.public_id] = order
+    return sorted(orders.values(), key=lambda order: (order.created_at, order.pk))
+
+
 def _authorized_result_order(request):
+    choices = _session_result_orders(request)
     requested = request.GET.get('pedido')
     if requested is None:
-        requested = request.session.get('last_checkout_order')
-    elif requested not in request.session.get('checkout_result_orders', []):
-        # Compatibilidad con sesiones anteriores a la lista de compras.
-        if requested != request.session.get('last_checkout_order'):
-            return None
+        return (choices[0], []) if len(choices) == 1 else (None, choices)
     try:
         identifier = uuid.UUID(requested)
     except (TypeError, ValueError, AttributeError):
-        return None
-    return Order.objects.select_related('product').filter(public_id=identifier).first()
+        return None, []
+    return next((order for order in choices if order.public_id == identifier), None), []
 
 
 def _result_projection(order):
@@ -176,7 +213,10 @@ def _result_projection(order):
                    FinancialInvestigation.State.CLAIMED,
                    FinancialInvestigation.State.PENDING,
                    FinancialInvestigation.State.REVIEW)).exists()
-    review = (order.state in (Order.State.REVIEW, Order.State.PAID) or incident
+    closed_unsafe = (order.state == Order.State.CLOSED_UNPAID
+        and not _restart_eligibility(order)[1])
+    review = (order.state in (Order.State.REVIEW, Order.State.PAID)
+        or incident or closed_unsafe
         or FinancialInvestigation.objects.filter(order=order,
             kind=FinancialInvestigation.Kind.HOLD, hold_active=True).exists()
         or FinancialVerification.objects.filter(order=order,
@@ -230,8 +270,11 @@ def _private_result(response):
 
 @require_GET
 def result(request):
-    order = _authorized_result_order(request)
+    order, choices = _authorized_result_order(request)
     if order is None:
+        if choices:
+            return _private_result(render(request, 'store/result.html',
+                {'choices': choices}))
         return _private_result(render(request, 'store/result.html',
             {'missing': True}, status=404))
     return _private_result(render(request, 'store/result.html', {
@@ -244,9 +287,10 @@ def result(request):
 
 @require_GET
 def result_status(request):
-    order = _authorized_result_order(request)
+    order, choices = _authorized_result_order(request)
     if order is None:
-        return _private_result(JsonResponse({'state': 'unavailable'}, status=404))
+        return _private_result(JsonResponse({'state': 'selection_required'
+            if choices else 'unavailable'}, status=409 if choices else 404))
     try:
         payload = _result_payload(request, order)
     except DatabaseError:
