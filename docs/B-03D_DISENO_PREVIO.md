@@ -1,5 +1,13 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02B.2 RI-B06 a RI-B08 — Consistencia transversal (4 de diciembre de 2026)
+
+La política compartida de incidencias posteriores al cierre enumera pago acreditado, pago parcial y contradicción. Mientras una incidencia permanezca abierta, `restart_checkout()`, `create_order()` y `start_checkout()` impiden continuar la misma línea de intención. La correlación depende de la auditoría exacta de la orden predecesora; no bloquea una compra nueva deliberadamente independiente. La reconsulta financiera sin webhook local puede crear la incidencia y activar el mismo bloqueo. Los reinicios sucesivos anteriores a crear la orden nueva conservan la referencia predecesora.
+
+Si una Session externa llega durante una carrera con una incidencia de la predecesora, `start_checkout()` conserva Session, intento y solicitud `BOUND` en PostgreSQL y retiene la URL. Una respuesta realmente perdida sigue `UNCERTAIN`. La Session vinculada se puede investigar; no se crea otra ni se cancela automáticamente. Los eventos firmados tardíos de órdenes pagadas pasan por una cola específica, con reconsulta del conciliador, backoff y límite por ciclo. Sólo una correlación financiera e identidad conformes permite `corroborated`; una contradicción conserva revisión y nunca crea un segundo derecho. Los eventos terminales salen de la cola; la guarda B-03C conserva su inmutabilidad.
+
+La evidencia focal y sus hashes están en el backlog. No se modificaron B-03D, las migraciones, los permisos ni los ambientes operativos. OBS-25 sigue pendiente de revisión independiente, activación y aceptación funcional. Persisten la investigación operativa de Sessions retenidas y la ausencia de barrido automático de órdenes cerradas sin webhook.
+
 ## Anexo BL-02B.2 RI V2 — Contrato corregido en laboratorio (4 de diciembre de 2026)
 
 **Instalación efectiva del laboratorio:** 0024 se revirtió y reaplicó sobre su base persistente vacía para sustituir las firmas restringidas anteriores; 0023 y las bases operativas permanecieron intactas. SHA funcional final `6d6ad0c4f41f3b360a89411ea3bf5e798e2fccac`. SQL: una firma vigente por `store_bl02b_record`, `store_bl02b_close` y `store_bl02b_late_payment`; web/PUBLIC sin EXECUTE, finanzas con EXECUTE. La reversión de 0024 sigue protegida cuando hay evidencia de cierre. Los hashes y rutas de la reaplicación y verificación están en el backlog.
