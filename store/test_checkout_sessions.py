@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import uuid
 from copy import deepcopy
@@ -10,12 +11,15 @@ from unittest.mock import patch
 from django.db import DatabaseError, IntegrityError, connection, connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import CheckoutPending, start_checkout
 from store.file_versions import select_sellable_file_version
 from store.models import CheckoutRequest, DeliveryEntitlement, Order, OrderAuditEvent, PaymentAttempt, ProductFileVersion
-from store.order_services import InvalidOrderOperation, OrderConflict, create_order
+from store.order_services import (InvalidOrderOperation, OrderConflict,
+                                  _write_authorized_state, create_order,
+                                  prepare_payment_attempt)
 from store.test_orders import published_product
 
 
@@ -76,6 +80,37 @@ class CheckoutServiceTests(TestCase):
             start_checkout(order_id=self.order.pk, operation_id=uuid.uuid4(),
                 request_idempotency_key=uuid.uuid4(), provider=self.provider,
                 return_origin='https://example.invalid')
+
+    def test_existing_checkout_request_keeps_legacy_return_urls(self):
+        attempt = prepare_payment_attempt(order_id=self.order.pk,
+            operation_id=self.operation, provider_account_id='acct_synthetic',
+            request_idempotency_key=self.key)
+        params = dict(mode='payment', price_id='price_synthetic', quantity=1,
+            payment_method_types=('card',),
+            success_url='https://example.invalid/tienda/resultado/?estado=pendiente',
+            cancel_url='https://example.invalid/tienda/resultado/?estado=cancelado',
+            client_reference_id=str(self.order.public_id), operation_id=self.operation)
+        digest = hashlib.sha256(json.dumps(
+            params, sort_keys=True, default=str).encode()).hexdigest()
+        session = self.provider.create_session(idempotency_key=str(self.key), **params)
+        request = CheckoutRequest.objects.create(attempt=attempt, parameters_sha256=digest)
+        request.state = CheckoutRequest.State.BOUND
+        request.session_id = session.session_id
+        request.session_expires_at = session.expires_at
+        request.save(update_fields=['state', 'session_id', 'session_expires_at'])
+        _write_authorized_state(PaymentAttempt.objects.filter(pk=attempt.pk),
+            state=PaymentAttempt.State.SESSION_OPEN,
+            checkout_session_id=session.session_id, bound_at=timezone.now(),
+            updated_at=timezone.now())
+        _write_authorized_state(Order.objects.filter(pk=self.order.pk),
+            state=Order.State.AWAITING_PAYMENT, updated_at=timezone.now())
+        self.assertTrue(self.start().session_id)
+        self.assertEqual(self.provider.last_request['success_url'], params['success_url'])
+        self.assertEqual(self.provider.last_request['cancel_url'], params['cancel_url'])
+        self.assertEqual(CheckoutRequest.objects.get(attempt=attempt).parameters_sha256,
+                         digest)
+        self.assertEqual(self.start().session_id, f'cs_test_{self.operation.hex}')
+        self.assertEqual(self.provider.create_calls, 1)
 
     def test_lost_response_recovers_same_session(self):
         self.provider.lost_response_once = True
@@ -174,6 +209,10 @@ class CheckoutPublicIntentTests(TestCase):
                     'csrfmiddlewaretoken': csrf})
             self.assertEqual((first.status_code, second.status_code), (302, 302))
             order = Order.objects.get(creation_key=intent['creation_key'])
+            self.assertIn(str(order.public_id), browser.session['checkout_result_orders'])
+            neutral_url = 'https://example.invalid/tienda/resultado/?pedido=' + str(order.public_id)
+            self.assertEqual(provider.last_request['success_url'], neutral_url)
+            self.assertEqual(provider.last_request['cancel_url'], neutral_url)
             self.assertEqual(order.buyer_email, '')
             self.assertEqual(PaymentAttempt.objects.filter(order=order).count(), 1)
             self.assertEqual(provider.create_calls, 1)

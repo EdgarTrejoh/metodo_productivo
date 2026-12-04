@@ -1,0 +1,147 @@
+"""BL-02C: resultado público de sólo lectura y autorizado por sesión."""
+
+import tempfile
+import uuid
+import hashlib
+from pathlib import Path
+from unittest.mock import patch
+
+from django.db import DatabaseError
+from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.db import connection
+from django.urls import reverse
+
+from store.file_versions import select_sellable_file_version
+from store.models import (DeliveryDownloadAttempt, FinancialVerification, Order,
+                          ProductFileVersion)
+from store.order_services import create_order
+from store.test_checkout_sessions import checkout_fixture
+from store.test_orders import published_product
+
+
+@override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True,
+                   CHECKOUT_RETURN_ORIGIN='https://example.invalid')
+class PublicResultTests(TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        context = override_settings(PRIVATE_PRODUCT_ROOT=Path(self.temp.name))
+        context.enable()
+        self.addCleanup(context.disable)
+        self.product, _, self.order, _, _ = checkout_fixture(
+            self.temp.name, f'result-{uuid.uuid4().hex}')
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session['checkout_result_orders'] = [str(self.order.public_id)]
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key), 'product_id': self.product.pk}
+        session.save()
+
+    def url(self, order=None):
+        return reverse('store_result') + '?pedido=' + str((order or self.order).public_id)
+
+    def status_url(self, order=None):
+        return reverse('store_result_status') + '?pedido=' + str((order or self.order).public_id)
+
+    def test_pending_ignores_return_parameter_and_keeps_manual_refresh(self):
+        response = self.client.get(self.url() + '&estado=cancelado')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Verificando la operación')
+        self.assertContains(response, 'Consultar estado de nuevo')
+        self.assertContains(response, reverse('store_recover'))
+        self.assertContains(response, 'const maxChecks = 20;')
+        self.assertContains(response, 'window.setTimeout(refresh, 3000)')
+        self.assertNotContains(response, 'No se ha confirmado el pago')
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertIn('Cookie', response['Vary'])
+        status = self.client.get(self.status_url() + '&estado=confirmado')
+        self.assertEqual((status.json()['state'], status.json()['terminal']),
+                         ('pending', False))
+        self.assertIn('no-store', status['Cache-Control'])
+        self.assertNotContains(status, 'buyer_email')
+
+    def test_other_session_and_guessed_identifier_cannot_read_order(self):
+        stranger = Client()
+        for url in (self.url(), self.status_url()):
+            response = stranger.get(url)
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn(str(self.order.public_id), response.content.decode())
+        self.assertEqual(self.client.get(reverse('store_result')
+            + '?pedido=' + str(uuid.uuid4())).status_code, 404)
+        self.assertEqual(self.client.get(self.status_url() + '&pedido=bad').status_code, 404)
+
+    def test_two_tabs_retain_their_own_result_and_legacy_uses_last(self):
+        second = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test')
+        session = self.client.session
+        session['checkout_result_orders'].append(str(second.public_id))
+        session['last_checkout_order'] = str(second.public_id)
+        session.save()
+        first_page = self.client.get(self.url())
+        second_page = self.client.get(self.url(second))
+        self.assertContains(first_page, str(self.order.public_id))
+        self.assertNotContains(first_page, str(second.public_id))
+        self.assertContains(second_page, str(second.public_id))
+        self.assertEqual(self.client.get(self.status_url()).json()['state'], 'pending')
+        legacy = self.client.get(reverse('store_result') + '?estado=pendiente')
+        self.assertContains(legacy, str(second.public_id))
+        self.assertContains(first_page, 'id="store-result-restart"')
+        self.assertContains(first_page, 'hidden')
+
+    def test_two_sequential_public_checkouts_keep_individual_result_urls(self):
+        from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
+
+        second_product = published_product(slug=f'result-second-{uuid.uuid4().hex}')
+        second_product.stripe_product_id = 'prod_synthetic'
+        second_product.stripe_price_id = 'price_synthetic'
+        second_product.save()
+        content = b'second synthetic file'
+        revision = uuid.uuid4().hex
+        path = Path(self.temp.name) / 'second-object' / revision
+        path.parent.mkdir()
+        path.write_bytes(content)
+        version = ProductFileVersion.objects.create(product=second_product,
+            backend='local', object_identifier='second-object', version_id=revision,
+            sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+        select_sellable_file_version(product_id=second_product.pk,
+                                     version_id=version.pk)
+        provider = SimulatedCheckoutProvider(prices={'price_synthetic': PriceQuote(
+            'price_synthetic', 'prod_synthetic', 49900, 'MXN',
+            'acct_synthetic', 'test')}, account_id='acct_synthetic', environment='test')
+        browser = Client()
+        with patch('store.views.StripeTestProvider.from_environment', return_value=provider):
+            orders = []
+            for product in (self.product, second_product):
+                browser.get(reverse('store_detail', args=[product.slug]))
+                intention = browser.session[f'checkout_intent_{product.pk}']
+                response = browser.post(reverse('store_checkout', args=[product.slug]),
+                    {'intent': intention['creation_key']})
+                self.assertEqual(response.status_code, 302)
+                orders.append(Order.objects.get(creation_key=intention['creation_key']))
+        self.assertEqual(provider.create_calls, 2)
+        for order in orders:
+            self.assertContains(browser.get(self.url(order)), str(order.public_id))
+            self.assertEqual(browser.get(self.status_url(order)).json()['state'], 'pending')
+        self.assertContains(browser.get(reverse('store_result')),
+                            str(orders[-1].public_id))
+
+    def test_status_get_is_read_only_and_does_not_call_stripe(self):
+        before = (Order.objects.count(), FinancialVerification.objects.count(),
+                  DeliveryDownloadAttempt.objects.count())
+        with patch('store.views.StripeTestProvider.from_environment',
+                   side_effect=AssertionError('Stripe must not be called')):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(self.status_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(query['sql'].lstrip().upper().startswith(
+            ('INSERT', 'UPDATE', 'DELETE')) for query in queries))
+        self.assertEqual(before, (Order.objects.count(),
+            FinancialVerification.objects.count(), DeliveryDownloadAttempt.objects.count()))
+
+    def test_temporary_status_error_does_not_report_payment_failure(self):
+        with patch('store.views._result_payload', side_effect=DatabaseError):
+            response = self.client.get(self.status_url())
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'state': 'temporarily_unavailable'})
+        self.assertIn('no-store', response['Cache-Control'])

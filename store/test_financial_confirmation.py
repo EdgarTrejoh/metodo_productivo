@@ -1524,6 +1524,73 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(self.reconcile(finance=finance).entitlement_id, result.entitlement_id)
         self.assertEqual(CheckoutDeliveryIdentity.objects.count(), 1)
 
+    @override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True)
+    def test_bl02c_result_moves_from_pending_to_confirmed_after_grant(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session['checkout_result_orders'] = [str(self.order.public_id)]
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key)}
+        session.save()
+        url = reverse('store_result_status') + '?pedido=' + str(self.order.public_id)
+        self.assertEqual(self.client.get(url).json()['state'], 'pending')
+        self.assertEqual(self.reconcile().state, 'applied')
+        confirmed = self.client.get(url).json()
+        self.assertEqual((confirmed['state'], confirmed['terminal']),
+                         ('confirmed', True))
+        self.assertTrue(confirmed['can_restart'])
+        page = self.client.get(reverse('store_result')
+            + '?pedido=' + str(self.order.public_id) + '&estado=cancelado')
+        self.assertContains(page, 'Compra confirmada')
+        self.assertNotContains(page, 'correo enviado')
+        self.assertNotContains(page, 'const maxChecks = 20;')
+        self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+        self.product.status = 'draft'
+        self.product.save()
+        self.assertEqual(self.client.get(url).json()['state'], 'confirmed')
+        self.assertFalse(self.client.get(url).json()['can_restart'])
+
+    def test_bl02c_observed_payment_without_grant_remains_distinct(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session.save()
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], customer_email=None)
+        result = reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider,
+            finance_connection=self.role_connection('mp_b03d_test_finance'))
+        self.assertEqual(result.state, 'review')
+        status = self.client.get(reverse('store_result_status')
+            + '?estado=cancelado').json()
+        self.assertEqual((status['state'], status['can_restart']),
+                         ('observed', False))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    @override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True)
+    def test_bl02c_closed_unpaid_then_late_partial_payment_shows_issue(self):
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key)}
+        session.save()
+        finance = self.role_connection('mp_b03d_test_finance')
+        paid_session = self.provider.sessions[self.session_id]
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance)
+        url = reverse('store_result_status')
+        closed = self.client.get(url).json()
+        self.assertEqual((closed['state'], closed['can_restart']), ('closed', True))
+        self.async_capture()
+        self.provider.sessions[self.session_id] = paid_session
+        self.provider.charges.pop('ch_synthetic')
+        self.assertEqual(reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).reason,
+            'partial_payment_after_unpaid_closure')
+        issue = self.client.get(url).json()
+        self.assertEqual((issue['state'], issue['can_restart']), ('issue', False))
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
     def test_bl01_historical_ready_without_identity_is_requeried(self):
         finance = self.role_connection('mp_b03d_test_finance')
         ready = self._ready_without_identity(finance)

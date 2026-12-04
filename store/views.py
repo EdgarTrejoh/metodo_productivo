@@ -1,13 +1,17 @@
 import os
 import uuid
+from decimal import Decimal
 
 from django import forms
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET
 
 from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, begin_download, completed_count,
@@ -18,8 +22,8 @@ from store.order_services import InvalidOrderOperation, OrderConflict, create_or
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
-from .models import (CheckoutRequest, DeliveryEntitlement, DigitalProduct,
-                     FinancialVerification, Order,
+from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryEntitlement,
+                     DigitalProduct, FinancialInvestigation, FinancialVerification, Order,
                      PaymentAttempt, PaymentProviderEvent)
 
 
@@ -75,8 +79,14 @@ def checkout(request, slug):
             creation_key=uuid.UUID(intention['creation_key']), environment='test',
             predecessor_order_id=intention.get('predecessor_order_id'))
         request.session['last_checkout_order'] = str(order.public_id)
+        result_orders = request.session.get('checkout_result_orders', [])
+        if not isinstance(result_orders, list):
+            result_orders = []
+        request.session['checkout_result_orders'] = (
+            [item for item in result_orders if item != str(order.public_id)]
+            + [str(order.public_id)])[-20:]
         if order.state == Order.State.PAID:
-            return redirect('store_result')
+            return redirect(_result_url(order))
         result = start_checkout(order_id=order.pk,
             operation_id=uuid.UUID(intention['operation_id']),
             request_idempotency_key=uuid.UUID(intention['request_key']),
@@ -86,6 +96,26 @@ def checkout(request, slug):
         return render(request, 'store/checkout_error.html',
                       {'message': str(exc), 'product': product}, status=409)
     return redirect(result.url)
+
+
+def _restart_eligibility(order):
+    paid_and_granted = (order.state == Order.State.PAID
+        and FinancialVerification.objects.filter(order=order, state='applied').exists()
+        and DeliveryEntitlement.objects.filter(order=order).exists())
+    safely_closed = (order.state == Order.State.CLOSED_UNPAID
+        and not FinancialVerification.objects.filter(order=order,
+            paid_at__isnull=False).exists()
+        and not PaymentAttempt.objects.filter(order=order,
+            state__in=PaymentAttempt.ACTIVE_STATES).exists()
+        and not CheckoutRequest.objects.filter(attempt__order=order,
+            state=CheckoutRequest.State.UNCERTAIN).exists()
+        and not has_blocking_late_payment(order)
+        and not PaymentProviderEvent.objects.filter(order=order).filter(
+            Q(claimed_payment_status='paid') |
+            Q(event_type__in=('checkout.session.completed',
+                'checkout.session.async_payment_succeeded',
+                'payment_intent.succeeded', 'charge.succeeded'))).exists())
+    return paid_and_granted, safely_closed
 
 
 def restart_checkout(request, slug):
@@ -101,22 +131,7 @@ def restart_checkout(request, slug):
                 creation_key=intention['creation_key'], product=product).first()
             if order is None:
                 return redirect('store_detail', slug=slug)
-            paid_and_granted = (order.state == Order.State.PAID
-                and FinancialVerification.objects.filter(order=order, state='applied').exists()
-                and DeliveryEntitlement.objects.filter(order=order).exists())
-            safely_closed = (order.state == Order.State.CLOSED_UNPAID
-                and not FinancialVerification.objects.filter(order=order,
-                    paid_at__isnull=False).exists()
-                and not PaymentAttempt.objects.filter(order=order,
-                    state__in=PaymentAttempt.ACTIVE_STATES).exists()
-                and not CheckoutRequest.objects.filter(attempt__order=order,
-                    state=CheckoutRequest.State.UNCERTAIN).exists()
-                and not has_blocking_late_payment(order)
-                and not PaymentProviderEvent.objects.filter(order=order).filter(
-                    Q(claimed_payment_status='paid') |
-                    Q(event_type__in=('checkout.session.completed',
-                        'checkout.session.async_payment_succeeded',
-                        'payment_intent.succeeded', 'charge.succeeded'))).exists())
+            paid_and_granted, safely_closed = _restart_eligibility(order)
             if not (paid_and_granted or safely_closed):
                 return render(request, 'store/checkout_error.html',
                     {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},
@@ -129,14 +144,114 @@ def restart_checkout(request, slug):
     return redirect('store_detail', slug=slug)
 
 
+def _result_url(order):
+    return reverse('store_result') + '?pedido=' + str(order.public_id)
+
+
+def _authorized_result_order(request):
+    requested = request.GET.get('pedido')
+    if requested is None:
+        requested = request.session.get('last_checkout_order')
+    elif requested not in request.session.get('checkout_result_orders', []):
+        # Compatibilidad con sesiones anteriores a la lista de compras.
+        if requested != request.session.get('last_checkout_order'):
+            return None
+    try:
+        identifier = uuid.UUID(requested)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return Order.objects.select_related('product').filter(public_id=identifier).first()
+
+
+def _result_projection(order):
+    granted = (order.state == Order.State.PAID
+        and DeliveryEntitlement.objects.filter(order=order).exists())
+    if granted:
+        return ('confirmed', 'Compra confirmada',
+            'El pago TEST está confirmado y se concedió el acceso. '
+            'El aviso de entrega puede tardar; también puedes recuperar el acceso.', True)
+    incident = FinancialInvestigation.objects.filter(order=order,
+        kind=FinancialInvestigation.Kind.INCIDENT,
+        state__in=(FinancialInvestigation.State.REQUESTED,
+                   FinancialInvestigation.State.CLAIMED,
+                   FinancialInvestigation.State.PENDING,
+                   FinancialInvestigation.State.REVIEW)).exists()
+    review = (order.state in (Order.State.REVIEW, Order.State.PAID) or incident
+        or FinancialInvestigation.objects.filter(order=order,
+            kind=FinancialInvestigation.Kind.HOLD, hold_active=True).exists()
+        or FinancialVerification.objects.filter(order=order,
+            state=FinancialVerification.State.REVIEW).exists()
+        or PaymentAttempt.objects.filter(order=order,
+            state=PaymentAttempt.State.REVIEW).exists()
+        or CheckoutClosureEvidence.objects.filter(order=order, result='review').exists()
+        or PaymentProviderEvent.objects.filter(order=order,
+            state=PaymentProviderEvent.State.CONTRADICTION).exists())
+    if review and not FinancialVerification.objects.filter(order=order,
+            paid_at__isnull=False).exists():
+        return ('issue', 'Operación en revisión',
+            'Hay una incidencia que requiere revisión. No realices otro pago '
+            'para esta operación; consulta nuevamente o contacta con soporte.', True)
+    observed = FinancialVerification.objects.filter(order=order,
+        paid_at__isnull=False).exists()
+    if observed:
+        return ('observed', 'Entrega en revisión',
+            'El pago TEST está registrado, pero la entrega requiere revisión. '
+            'No realices otro pago para esta operación; consulta nuevamente.', False)
+    if order.state == Order.State.CLOSED_UNPAID and not review:
+        return ('closed', 'Operación cerrada sin pago',
+            'Esta operación terminó sin pago acreditado. Puedes iniciar una '
+            'compra nueva si la opción está disponible.', True)
+    if review:
+        return ('issue', 'Operación en revisión',
+            'Hay una incidencia que requiere revisión. No realices otro pago '
+            'para esta operación; consulta nuevamente o contacta con soporte.', True)
+    return ('pending', 'Verificando la operación',
+        'Aún no hay confirmación del pago. No realices otro pago mientras '
+        'esta operación siga pendiente; consulta nuevamente en unos momentos.', False)
+
+
+def _result_payload(request, order):
+    state, title, message, terminal = _result_projection(order)
+    intention = request.session.get(f'checkout_intent_{order.product_id}')
+    same_intention = (isinstance(intention, dict)
+        and intention.get('creation_key') == str(order.creation_key))
+    can_restart = (same_intention and DigitalProduct.live().filter(
+        pk=order.product_id).exists() and _ready(order.product)
+        and any(_restart_eligibility(order)))
+    return {'state': state, 'title': title, 'message': message,
+            'terminal': terminal, 'can_restart': can_restart}
+
+
+def _private_result(response):
+    patch_cache_control(response, private=True, no_store=True)
+    patch_vary_headers(response, ['Cookie'])
+    return response
+
+
+@require_GET
 def result(request):
-    order = Order.objects.filter(public_id=request.session.get('last_checkout_order')).first()
-    if not order:
-        return redirect('store')
-    observed_payment = FinancialVerification.objects.filter(order=order, paid_at__isnull=False).exists()
-    return render(request, 'store/result.html', {'order': order,
-        'observed_payment': observed_payment,
-        'cancelled': request.GET.get('estado') == 'cancelado'})
+    order = _authorized_result_order(request)
+    if order is None:
+        return _private_result(render(request, 'store/result.html',
+            {'missing': True}, status=404))
+    return _private_result(render(request, 'store/result.html', {
+        'order': order, 'projection': _result_payload(request, order),
+        'amount': Decimal(order.amount_minor) / 100,
+        'result_url': _result_url(order),
+        'status_url': reverse('store_result_status') + '?pedido=' + str(order.public_id),
+    }))
+
+
+@require_GET
+def result_status(request):
+    order = _authorized_result_order(request)
+    if order is None:
+        return _private_result(JsonResponse({'state': 'unavailable'}, status=404))
+    try:
+        payload = _result_payload(request, order)
+    except DatabaseError:
+        return _private_result(JsonResponse({'state': 'temporarily_unavailable'}, status=503))
+    return _private_result(JsonResponse(payload))
 
 
 @csrf_exempt

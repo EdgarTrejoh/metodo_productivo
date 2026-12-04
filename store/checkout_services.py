@@ -89,9 +89,10 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
             settings.DJANGO_ENV == 'local' and parsed_origin.scheme == 'http'
             and parsed_origin.hostname in ('localhost', '127.0.0.1')):
         raise InvalidOrderOperation('Stripe TEST requiere HTTPS fuera de localhost.')
-    success_url = _return_url(return_origin, '/tienda/resultado/?estado=pendiente')
-    cancel_url = _return_url(return_origin, '/tienda/resultado/?estado=cancelado')
     order = assert_order_checkout_ready(order_id)
+    result_url = '/tienda/resultado/?pedido=' + str(order.public_id)
+    success_url = _return_url(return_origin, result_url)
+    cancel_url = success_url
     with transaction.atomic():
         _assert_predecessor_safe(order_id)
     if FinancialVerification.objects.filter(order_id=order_id, paid_at__isnull=False).exists():
@@ -118,9 +119,19 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
                   payment_method_types=('card',),
                   success_url=success_url, cancel_url=cancel_url,
                   client_reference_id=str(order.public_id), operation_id=operation_id)
-    digest = hashlib.sha256(json.dumps(params, sort_keys=True, default=str).encode()).hexdigest()
     attempt = prepare_payment_attempt(order_id=order_id, operation_id=operation_id,
         provider_account_id=provider.account_id, request_idempotency_key=request_idempotency_key)
+    digest = hashlib.sha256(json.dumps(params, sort_keys=True, default=str).encode()).hexdigest()
+    # Las solicitudes anteriores conservan las URLs con estado informativo en Stripe.
+    legacy = CheckoutRequest.objects.filter(attempt=attempt).first()
+    if legacy is not None and legacy.parameters_sha256 != digest:
+        legacy_params = dict(params,
+            success_url=_return_url(return_origin, '/tienda/resultado/?estado=pendiente'),
+            cancel_url=_return_url(return_origin, '/tienda/resultado/?estado=cancelado'))
+        legacy_digest = hashlib.sha256(json.dumps(
+            legacy_params, sort_keys=True, default=str).encode()).hexdigest()
+        if legacy.parameters_sha256 == legacy_digest:
+            params, digest = legacy_params, legacy_digest
     with transaction.atomic():
         locked_order = Order.objects.select_for_update().get(pk=order_id)
         _assert_predecessor_safe(order_id)

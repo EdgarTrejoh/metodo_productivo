@@ -75,6 +75,7 @@ urlpatterns = [
     path('tienda/comprar/<slug:slug>/', store_views.checkout, name='store_checkout'),
     path('tienda/nueva-compra/<slug:slug>/', store_views.restart_checkout, name='store_restart_checkout'),
     path('tienda/resultado/', store_views.result, name='store_result'),
+    path('tienda/resultado/estado/', store_views.result_status, name='store_result_status'),
     path('tienda/stripe/webhook/', store_views.webhook, name='store_webhook'),
     path('tienda/acceso/<uuid:access_id>/<str:token>/', store_views.access, name='store_access'),
     path('tienda/acceso/<uuid:access_id>/<str:token>/descargar/', store_views.download, name='store_download'),
