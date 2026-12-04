@@ -5,7 +5,6 @@ from decimal import Decimal
 from django import forms
 from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.db.models import Q
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,13 +16,15 @@ from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, begin_download, completed_count,
     recover_email, resolve_access, stream_private_version)
 from store.file_versions import FileVersionError
-from store.financial_policy import has_blocking_late_payment
+from store.financial_policy import (checkout_lineage_is_safe,
+                                    closed_checkout_is_safe)
 from store.order_services import InvalidOrderOperation, OrderConflict, create_order
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
-from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryEntitlement,
+from .models import (CheckoutClosureEvidence, DeliveryEntitlement,
                      DigitalProduct, FinancialInvestigation, FinancialVerification, Order,
+                     OrderAuditEvent,
                      PaymentAttempt, PaymentProviderEvent)
 
 
@@ -101,22 +102,16 @@ def checkout(request, slug):
 
 
 def _restart_eligibility(order):
+    lineage_safe = checkout_lineage_is_safe(order, lock=False)
     paid_and_granted = (order.state == Order.State.PAID
         and FinancialVerification.objects.filter(order=order, state='applied').exists()
-        and DeliveryEntitlement.objects.filter(order=order).exists())
-    safely_closed = (order.state == Order.State.CLOSED_UNPAID
-        and not FinancialVerification.objects.filter(order=order,
-            paid_at__isnull=False).exists()
-        and not PaymentAttempt.objects.filter(order=order,
-            state__in=PaymentAttempt.ACTIVE_STATES).exists()
-        and not CheckoutRequest.objects.filter(attempt__order=order,
-            state=CheckoutRequest.State.UNCERTAIN).exists()
-        and not has_blocking_late_payment(order)
-        and not PaymentProviderEvent.objects.filter(order=order).filter(
-            Q(claimed_payment_status='paid') |
-            Q(event_type__in=('checkout.session.completed',
-                'checkout.session.async_payment_succeeded',
-                'payment_intent.succeeded', 'charge.succeeded'))).exists())
+        and DeliveryEntitlement.objects.filter(order=order).exists()
+        and lineage_safe)
+    safely_closed = (closed_checkout_is_safe(order)
+                     and lineage_safe
+                     and not OrderAuditEvent.objects.filter(
+                         action='checkout_restarted_from_closed',
+                         correlation_id=order.public_id).exists())
     return paid_and_granted, safely_closed
 
 
@@ -144,6 +139,8 @@ def restart_checkout(request, slug):
             if order.public_id != expected_order:
                 return HttpResponse(status=409)
             paid_and_granted, safely_closed = _restart_eligibility(order)
+            if not checkout_lineage_is_safe(order, lock=True):
+                paid_and_granted = safely_closed = False
             if not (paid_and_granted or safely_closed):
                 return render(request, 'store/checkout_error.html',
                     {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},
@@ -192,7 +189,7 @@ def _authorized_result_order(request):
     choices = _session_result_orders(request)
     requested = request.GET.get('pedido')
     if requested is None:
-        return (choices[0], []) if len(choices) == 1 else (None, choices)
+        return None, choices
     try:
         identifier = uuid.UUID(requested)
     except (TypeError, ValueError, AttributeError):
@@ -214,7 +211,8 @@ def _result_projection(order):
                    FinancialInvestigation.State.PENDING,
                    FinancialInvestigation.State.REVIEW)).exists()
     closed_unsafe = (order.state == Order.State.CLOSED_UNPAID
-        and not _restart_eligibility(order)[1])
+        and (not closed_checkout_is_safe(order)
+             or not checkout_lineage_is_safe(order)))
     review = (order.state in (Order.State.REVIEW, Order.State.PAID)
         or incident or closed_unsafe
         or FinancialInvestigation.objects.filter(order=order,

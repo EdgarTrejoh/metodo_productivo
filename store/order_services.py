@@ -5,13 +5,13 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max, Q, QuerySet
+from django.db.models import Max, QuerySet
 from django.utils import timezone
 
 from content.models import PublicationStatus
-from store.models import (DigitalProduct, FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
-    PaymentProviderEvent, ProductFileVersion)
-from store.financial_policy import has_blocking_late_payment
+from store.models import (DigitalProduct, Order, OrderAuditEvent, PaymentAttempt,
+    ProductFileVersion)
+from store.financial_policy import checkout_lineage_is_safe
 from store.file_versions import verify_file_version, FileVersionError
 
 
@@ -89,17 +89,13 @@ def create_order(*, product_id, creation_key, environment,
                 predecessor = Order.objects.select_for_update().get(
                     pk=predecessor_order_id, product_id=product_id,
                     environment=environment)
-                if predecessor.state != Order.State.CLOSED_UNPAID or (
-                    FinancialVerification.objects.filter(order=predecessor,
-                        paid_at__isnull=False).exists()
-                    or has_blocking_late_payment(predecessor)
-                    or PaymentProviderEvent.objects.filter(order=predecessor).filter(
-                        Q(claimed_payment_status='paid') |
-                        Q(event_type__in=('checkout.session.completed',
-                            'checkout.session.async_payment_succeeded',
-                            'payment_intent.succeeded', 'charge.succeeded'))).exists()
-                ):
+                if not checkout_lineage_is_safe(predecessor,
+                                                include_self=True, lock=True):
                     raise OrderConflict('La intención anterior requiere revisión financiera.')
+                if OrderAuditEvent.objects.filter(
+                        action='checkout_restarted_from_closed',
+                        correlation_id=predecessor.public_id).exists():
+                    raise OrderConflict('La intención anterior ya tiene una continuación.')
             product = DigitalProduct.objects.select_for_update().get(pk=product_id)
             if (product.status != PublicationStatus.PUBLISHED
                     or not product.published_at or product.published_at > timezone.now()):

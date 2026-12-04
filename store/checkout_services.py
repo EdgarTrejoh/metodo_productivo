@@ -9,15 +9,14 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from store.checkout_provider import ProviderUncertain, SimulatedCheckoutProvider
 from store.financial_provider import ProviderUnavailable
 from store.file_versions import assert_order_checkout_ready
-from store.models import (CheckoutRequest, FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
-    PaymentProviderEvent)
-from store.financial_policy import has_blocking_late_payment
+from store.models import (CheckoutRequest, FinancialVerification, Order,
+    OrderAuditEvent, PaymentAttempt)
+from store.financial_policy import checkout_lineage_is_safe
 from store.order_services import (InvalidOrderOperation, OrderConflict,
     _write_authorized_state, _audit_on_sqlite, prepare_payment_attempt)
 
@@ -55,20 +54,8 @@ def _return_url(origin, path):
 
 
 def _assert_predecessor_safe(order_id):
-    restart = OrderAuditEvent.objects.filter(order_id=order_id,
-        action='checkout_restarted_from_closed').first()
-    if restart is None:
-        return
-    predecessor = Order.objects.select_for_update().get(public_id=restart.correlation_id)
-    if (predecessor.state != Order.State.CLOSED_UNPAID
-            or FinancialVerification.objects.filter(order=predecessor,
-                paid_at__isnull=False).exists()
-            or has_blocking_late_payment(predecessor)
-            or PaymentProviderEvent.objects.filter(order=predecessor).filter(
-                Q(claimed_payment_status='paid') |
-                Q(event_type__in=('checkout.session.completed',
-                    'checkout.session.async_payment_succeeded',
-                    'payment_intent.succeeded', 'charge.succeeded'))).exists()):
+    order = Order.objects.get(pk=order_id)
+    if not checkout_lineage_is_safe(order, lock=True):
         raise CheckoutPending('La intención anterior requiere revisión financiera.')
 
 

@@ -16,6 +16,7 @@ from psycopg import sql
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.core.management import call_command
 from django.db import ProgrammingError, connection, connections
@@ -65,10 +66,12 @@ class FinancialConfirmationTests(TransactionTestCase):
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
                            "'0021_recovery_outbox', '0022_async_capture_evidence', "
-                           "'0023_financial_investigation') ORDER BY name")
+                           "'0023_financial_investigation', "
+                           "'0024_checkout_closure_evidence') ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
                 '0020_checkout_delivery_identity', '0021_recovery_outbox',
-                '0022_async_capture_evidence', '0023_financial_investigation'])
+                '0022_async_capture_evidence', '0023_financial_investigation',
+                '0024_checkout_closure_evidence'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
                            "WHERE table_schema='public' "
                            "AND table_name='store_deliveryrecoveryrequest' "
@@ -84,6 +87,8 @@ class FinancialConfirmationTests(TransactionTestCase):
             cursor.execute("SELECT to_regclass('public.store_financialinvestigation')")
             self.assertIsNotNone(cursor.fetchone()[0])
             cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
+            self.assertIsNotNone(cursor.fetchone()[0])
+            cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
             self.assertIsNotNone(cursor.fetchone()[0])
 
     def assert_partially_reverted_recovery_schema(self):
@@ -219,6 +224,235 @@ class FinancialConfirmationTests(TransactionTestCase):
             payment_status='unpaid', payment_intent_id=intent_id,
             payment_intent_presence=presence, operation_id=str(self.operation),
             customer_email=None)
+
+    def _closed_successor(self, predecessor, finance):
+        operation, key = uuid.uuid4(), uuid.uuid4()
+        order = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=predecessor.pk)
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        result = start_checkout(order_id=order.pk, operation_id=operation,
+            request_idempotency_key=key, provider=checkout_provider,
+            return_origin='https://example.invalid')
+        self.provider.sessions[result.session_id] = replace(
+            self.provider.sessions[self.session_id], id=result.session_id,
+            status='expired', payment_status='unpaid', payment_intent_id='',
+            payment_intent_presence='absent', client_reference_id=str(order.public_id),
+            operation_id=str(operation))
+        self.provider.lines[result.session_id] = self.provider.lines[self.session_id]
+        self.assertEqual(close_unpaid_test_order(order_id=order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        return order
+
+    def test_bl02d_ri_b09_ancestor_partial_payment_blocks_successor_checkout(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.async_capture()
+        paid_session = self.provider.sessions[self.session_id]
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        second = self._closed_successor(self.order, finance)
+        third = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=second.pk)
+        self.provider.sessions[self.session_id] = paid_session
+        self.provider.charges.pop('ch_synthetic')
+        self.assertEqual(reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).reason,
+            'partial_payment_after_unpaid_closure')
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=third.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        self.assertEqual(checkout_provider.create_calls, 0)
+        with self.assertRaises(OrderConflict):
+            create_order(product_id=self.product.pk, creation_key=uuid.uuid4(),
+                environment='test', predecessor_order_id=second.pk)
+
+    def test_bl02d_ri_b09_ancestor_contradiction_blocks_successor_checkout(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.async_capture()
+        paid_session = self.provider.sessions[self.session_id]
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        second = self._closed_successor(self.order, finance)
+        third = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=second.pk)
+        self.provider.sessions[self.session_id] = paid_session
+        self.provider.charges['ch_synthetic'] = replace(
+            self.provider.charges['ch_synthetic'], amount_refunded=1)
+        self.assertEqual(reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).reason,
+            'contradictory_payment_after_unpaid_closure')
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=third.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        self.assertEqual(checkout_provider.create_calls, 0)
+
+    def test_bl02d_ri_b09_ancestor_event_during_session_is_bound_not_exposed(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        second = self._closed_successor(self.order, finance)
+        third = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=second.pk)
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        create_session = checkout_provider.create_session
+        def event_during_session(**kwargs):
+            body = event_body(session_id=self.session_id,
+                operation_id=self.operation, order_id=self.order.public_id)
+            receive_authenticated_event(body, signed(body), CONFIG)
+            return create_session(**kwargs)
+        checkout_provider.create_session = event_during_session
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=third.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        bound = CheckoutRequest.objects.get(attempt__order=third)
+        self.assertEqual(bound.state, CheckoutRequest.State.BOUND)
+        self.assertTrue(bound.session_id)
+        self.assertEqual(checkout_provider.create_calls, 1)
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=third.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        self.assertEqual(checkout_provider.create_calls, 1)
+
+    def test_bl02d_ri_c05_active_hold_blocks_valid_restart_form(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        self._bl02_case(kind='hold', order=self.order)
+        session = self.client.session
+        session['last_checkout_order'] = str(self.order.public_id)
+        session['checkout_result_orders'] = [str(self.order.public_id)]
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key), 'product_id': self.product.pk}
+        session.save()
+        payload = self.client.get(reverse('store_result_status')
+            + '?pedido=' + str(self.order.public_id)).json()
+        self.assertEqual((payload['state'], payload['can_restart']), ('issue', False))
+        response = self.client.post(reverse('store_restart_checkout',
+            args=[self.product.slug]), {
+                'expected_order': str(self.order.public_id),
+                'expected_intent': str(self.order.creation_key)})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.client.session[f'checkout_intent_{self.product.pk}']
+                         ['creation_key'], str(self.order.creation_key))
+
+    def test_bl02d_simultaneous_restarts_cannot_create_two_successors(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        session = self.client.session
+        session[f'checkout_intent_{self.product.pk}'] = {
+            'creation_key': str(self.order.creation_key), 'product_id': self.product.pk}
+        session.save()
+        writers = [SessionStore(session_key=session.session_key) for _ in range(2)]
+        for writer in writers:
+            list(writer.items())  # Ambas peticiones leen el mismo estado anterior.
+        keys = []
+        for writer in writers:
+            restart = self._restart_request()
+            restart.session = writer
+            self.assertEqual(restart_checkout(restart, self.product.slug).status_code, 302)
+            detail = RequestFactory().get('/tienda/producto/')
+            detail.session = writer
+            with override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True):
+                self.assertEqual(store_detail_view(detail, self.product.slug).status_code, 200)
+            keys.append(uuid.UUID(writer[f'checkout_intent_{self.product.pk}']
+                                  ['creation_key']))
+        self.assertNotEqual(keys[0], keys[1])
+        def create(key):
+            try:
+                return create_order(product_id=self.product.pk,
+                    creation_key=key, environment='test',
+                    predecessor_order_id=self.order.pk).pk
+            except OrderConflict:
+                return 'blocked'
+            finally:
+                connections.close_all()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(create, keys))
+        self.assertEqual(sum(isinstance(value, int) for value in results), 1)
+        self.assertEqual(results.count('blocked'), 1)
+        writers[0].save()
+        writers[1].save()
+        self.assertEqual(Order.objects.filter(product=self.product).count(), 2)
+        self.assertEqual(OrderAuditEvent.objects.filter(
+            action='checkout_restarted_from_closed',
+            correlation_id=self.order.public_id).count(), 1)
+        from store.views import _restart_eligibility, _result_projection
+        self.order.refresh_from_db()
+        self.assertEqual(_restart_eligibility(self.order), (False, False))
+        self.assertEqual(_result_projection(self.order)[0], 'closed')
+        selected = keys[results.index(next(value for value in results
+            if isinstance(value, int)))]
+        self.assertEqual(create_order(product_id=self.product.pk,
+            creation_key=selected, environment='test',
+            predecessor_order_id=self.order.pk).pk,
+            next(value for value in results if isinstance(value, int)))
+
+    def test_bl02d_inconsistent_lineage_is_not_used_for_checkout(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        second = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=self.order.pk)
+        OrderAuditEvent.objects.create(order=self.order, operation_id=uuid.uuid4(),
+            subject='order', actor='system', action='checkout_restarted_from_closed',
+            correlation_id=second.public_id)
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=second.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        self.assertEqual(checkout_provider.create_calls, 0)
+
+    def test_bl02d_hold_on_predecessor_blocks_existing_successor_checkout(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        second = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test',
+            predecessor_order_id=self.order.pk)
+        self._bl02_case(kind='hold', order=self.order)
+        checkout_provider = SimulatedCheckoutProvider(prices={
+            'price_synthetic': PriceQuote('price_synthetic', 'prod_synthetic',
+                49900, 'MXN', 'acct_synthetic', 'test')},
+            account_id='acct_synthetic', environment='test')
+        with self.assertRaises(CheckoutPending):
+            start_checkout(order_id=second.pk, operation_id=uuid.uuid4(),
+                request_idempotency_key=uuid.uuid4(), provider=checkout_provider,
+                return_origin='https://example.invalid')
+        self.assertEqual(checkout_provider.create_calls, 0)
 
     def test_bl02b_explicit_absence_closes_atomically_and_idempotently(self):
         self._expired_session()
@@ -1567,7 +1801,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             finance_connection=self.role_connection('mp_b03d_test_finance'))
         self.assertEqual(result.state, 'review')
         status = self.client.get(reverse('store_result_status')
-            + '?estado=cancelado').json()
+            + '?pedido=' + str(self.order.public_id) + '&estado=cancelado').json()
         self.assertEqual((status['state'], status['can_restart']),
                          ('observed', False))
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
@@ -1584,7 +1818,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         self._expired_session()
         close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
             finance_connection=finance)
-        url = reverse('store_result_status')
+        url = reverse('store_result_status') + '?pedido=' + str(self.order.public_id)
         closed = self.client.get(url).json()
         self.assertEqual((closed['state'], closed['can_restart']), ('closed', True))
         self.async_capture()
@@ -1610,9 +1844,14 @@ class FinancialConfirmationTests(TransactionTestCase):
                           order_id=self.order.public_id)
         event, _ = receive_authenticated_event(body, signed(body), CONFIG)
         self.assertEqual(event.state, PaymentProviderEvent.State.PENDING)
-        response = self.client.get(reverse('store_result_status')).json()
+        response = self.client.get(reverse('store_result_status')
+            + '?pedido=' + str(self.order.public_id)).json()
         self.assertEqual((response['state'], response['can_restart']),
                          ('issue', False))
+        self.assertEqual(self.client.post(reverse('store_restart_checkout',
+            args=[self.product.slug]), {
+                'expected_order': str(self.order.public_id),
+                'expected_intent': str(self.order.creation_key)}).status_code, 409)
 
     def test_bl02c_closed_with_active_hold_requires_review(self):
         session = self.client.session
@@ -1622,7 +1861,8 @@ class FinancialConfirmationTests(TransactionTestCase):
         close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
             finance_connection=self.role_connection('mp_b03d_test_finance'))
         self._bl02_case(kind='hold', order=self.order)
-        response = self.client.get(reverse('store_result_status')).json()
+        response = self.client.get(reverse('store_result_status')
+            + '?pedido=' + str(self.order.public_id)).json()
         self.assertEqual((response['state'], response['can_restart']),
                          ('issue', False))
 
@@ -1639,10 +1879,20 @@ class FinancialConfirmationTests(TransactionTestCase):
             provider=self.provider,
             finance_connection=self.role_connection('mp_b03d_test_finance')).state,
             'review')
-        response = self.client.get(reverse('store_result_status')).json()
+        response = self.client.get(reverse('store_result_status')
+            + '?pedido=' + str(self.order.public_id)).json()
         self.assertEqual(response['state'], 'issue')
         self.assertNotIn('confirmado', response['message'])
         self.assertNotIn('sin pago', response['message'])
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.AWAITING_PAYMENT)
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider,
+            finance_connection=self.role_connection('mp_b03d_test_finance')).state,
+            'review')
+        with self.assertRaises(OrderConflict):
+            create_order(product_id=self.product.pk, creation_key=uuid.uuid4(),
+                environment='test', predecessor_order_id=self.order.pk)
 
     def test_bl02c_historical_grant_remains_confirmed_with_late_review(self):
         session = self.client.session
@@ -1651,7 +1901,8 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertEqual(self.reconcile().state, 'applied')
         entitlement = DeliveryEntitlement.objects.get(order=self.order)
         self._bl02_case(kind='incident', order=self.order)
-        response = self.client.get(reverse('store_result_status')).json()
+        response = self.client.get(reverse('store_result_status')
+            + '?pedido=' + str(self.order.public_id)).json()
         self.assertEqual(response['state'], 'confirmed')
         self.assertTrue(DeliveryEntitlement.objects.filter(pk=entitlement.pk).exists())
 

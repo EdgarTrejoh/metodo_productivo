@@ -121,6 +121,13 @@ class PublicResultTests(TestCase):
         self.assertEqual(self.client.get(reverse('store_result_status')).status_code,
                          409)
 
+    def test_legacy_result_without_order_requires_selection_with_one_reference(self):
+        response = self.client.get(reverse('store_result') + '?estado=pendiente')
+        self.assertContains(response, 'Selecciona la compra')
+        self.assertContains(response, str(self.order.public_id))
+        self.assertEqual(self.client.get(reverse('store_result_status')).status_code,
+                         409)
+
     def test_stale_restart_form_cannot_restart_another_intention(self):
         other = create_order(product_id=self.product.pk,
             creation_key=uuid.uuid4(), environment='test')
@@ -197,6 +204,21 @@ class PublicResultTests(TestCase):
         self.assertEqual(len(stored), 1)  # Django SessionStore: última escritura gana.
         for order in orders:
             self.assertContains(browser.get(self.url(order)), str(order.public_id))
+
+    def test_lost_session_reference_after_intent_removed_only_affects_lookup(self):
+        second = create_order(product_id=self.product.pk,
+            creation_key=uuid.uuid4(), environment='test')
+        before = (Order.objects.count(), FinancialVerification.objects.count(),
+                  DeliveryDownloadAttempt.objects.count())
+        session = self.client.session
+        session['checkout_result_orders'] = [str(second.public_id)]
+        session['last_checkout_order'] = str(second.public_id)
+        session.pop(f'checkout_intent_{self.product.pk}', None)
+        session.save()
+        self.assertEqual(self.client.get(self.url()).status_code, 404)
+        self.assertContains(self.client.get(self.url(second)), str(second.public_id))
+        self.assertEqual(before, (Order.objects.count(),
+            FinancialVerification.objects.count(), DeliveryDownloadAttempt.objects.count()))
 
     def test_status_get_is_read_only_and_does_not_call_stripe(self):
         before = (Order.objects.count(), FinancialVerification.objects.count(),

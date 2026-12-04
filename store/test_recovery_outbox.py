@@ -81,11 +81,13 @@ class RecoveryOutboxTests(TransactionTestCase):
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
                            "'0021_recovery_outbox', '0022_async_capture_evidence', "
-                           "'0023_financial_investigation') "
+                           "'0023_financial_investigation', "
+                           "'0024_checkout_closure_evidence') "
                            "ORDER BY name")
             self.assertEqual([row[0] for row in cursor.fetchall()], [
                 '0020_checkout_delivery_identity', '0021_recovery_outbox',
-                '0022_async_capture_evidence', '0023_financial_investigation'])
+                '0022_async_capture_evidence', '0023_financial_investigation',
+                '0024_checkout_closure_evidence'])
             cursor.execute("SELECT column_name FROM information_schema.columns "
                            "WHERE table_schema='public' AND "
                            "((table_name='store_deliveryrecoveryrequest' "
@@ -100,6 +102,8 @@ class RecoveryOutboxTests(TransactionTestCase):
             cursor.execute("SELECT to_regclass('public.store_financialinvestigation')")
             self.assertIsNotNone(cursor.fetchone()[0])
             cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
+            self.assertIsNotNone(cursor.fetchone()[0])
+            cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
             self.assertIsNotNone(cursor.fetchone()[0])
 
     @classmethod
