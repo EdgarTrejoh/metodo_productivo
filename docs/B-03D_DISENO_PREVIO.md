@@ -1,10 +1,18 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02D.1 — Cadena comercial y coherencia pública (4 de diciembre de 2026)
+
+La línea de reinicios se acredita por `OrderAuditEvent.checkout_restarted_from_closed`: cada orden sucesora apunta al `public_id` de su precedente. Creación de orden, inicio y recuperación de Checkout comprueban todos los antecesores cerrados, con bloqueos PostgreSQL durante las transiciones y sin mantenerlos durante la consulta externa. Se exige producto y entorno exactos; ciclos y referencias ambiguas se rechazan. La regla compartida considera pagos observados, verificaciones en revisión, intentos activos, solicitudes inciertas, reservas, incidencias, evidencia negativa en revisión y eventos incompatibles. Una orden cerrada sólo puede originar una sucesora; la misma clave idempotente recupera la orden existente. Las compras independientes no comparten esa cadena.
+
+La revisión se repite tras crear la Session externa: una incidencia sobrevenida conserva la correlación y Session vinculada, retiene la URL y evita otra creación. La proyección pública distingue cierre impago de elegibilidad para reiniciar: una sucesora existente oculta la acción de compra nueva sin cambiar el estado financiero. Un derecho pagado legítimo permanece confirmado y la página no concede ni revoca. Una evidencia negativa `review` impide el cierre SQL, por lo que no se anunció impago definitivo en ese caso.
+
+Dos escritores de Django SessionStore pueden perder una referencia de resultado, sin alterar las guardas ni los registros financieros PostgreSQL. El retorno histórico sin `pedido` ofrece selección explícita aun si sólo sobrevive una referencia. La pérdida residual de consulta tras desaparecer su intención no se soluciona aquí; la recuperación de compras mantiene el camino al derecho adquirido. Pruebas y huellas constan en el backlog; SHA funcional `a92d4e1adbe1af2ece3ba59421c60a387a76d58c`. No se modifican B-03D, funciones financieras, permisos ni migraciones. La regresión integral y activación siguen pendientes.
+
 ## Anexo BL-02C RI-C01 a RI-C04 — Resultado público corregido (4 de diciembre de 2026)
 
 **SHA funcional:** `6815504522436d29fc9aa34772f9d4e5f871fa6d`.
 
-Una URL histórica sin identificador de pedido sólo selecciona automáticamente cuando hay una única orden autorizada para la sesión. Si hay varias, la página ofrece sus referencias autorizadas; el endpoint JSON devuelve `selection_required` (409). Un UUID por sí solo no concede lectura. Las intenciones actuales de compra sirven como respaldo frente a la pérdida de entradas de la lista de resultados por escrituras concurrentes de Django SessionStore; persiste el riesgo residual de pérdida de una referencia antigua cuando su intención ya no existe. Las CheckoutRequest antiguas mantienen sus URLs y huellas.
+Una URL histórica sin identificador de pedido ofrece selección explícita de las referencias autorizadas, aunque sólo haya una; el endpoint JSON devuelve `selection_required` (409). Un UUID por sí solo no concede lectura. Las intenciones actuales de compra sirven como respaldo frente a la pérdida de entradas de la lista de resultados por escrituras concurrentes de Django SessionStore; persiste el riesgo residual de pérdida de una referencia antigua cuando su intención ya no existe. Las CheckoutRequest antiguas mantienen sus URLs y huellas.
 
 El reinicio exige en el POST la orden pública y la intención de compra que generaron el formulario. La vista comprueba ambas contra la sesión y la orden persistida antes de aplicar las guardas existentes. Un formulario obsoleto termina con 409; no se modifica B-03D. La proyección de una orden cerrada consulta la misma elegibilidad de reinicio para no anunciar impago definitivo ante evidencia posterior, reserva o revisión. Una orden pagada con derecho concedido conserva la confirmación pública; el resultado nunca actúa como autoridad financiera.
 
