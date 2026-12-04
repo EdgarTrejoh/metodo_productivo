@@ -1,5 +1,15 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02C RI-C01 a RI-C04 — Resultado público corregido (4 de diciembre de 2026)
+
+**SHA funcional:** `6815504522436d29fc9aa34772f9d4e5f871fa6d`.
+
+Una URL histórica sin identificador de pedido sólo selecciona automáticamente cuando hay una única orden autorizada para la sesión. Si hay varias, la página ofrece sus referencias autorizadas; el endpoint JSON devuelve `selection_required` (409). Un UUID por sí solo no concede lectura. Las intenciones actuales de compra sirven como respaldo frente a la pérdida de entradas de la lista de resultados por escrituras concurrentes de Django SessionStore; persiste el riesgo residual de pérdida de una referencia antigua cuando su intención ya no existe. Las CheckoutRequest antiguas mantienen sus URLs y huellas.
+
+El reinicio exige en el POST la orden pública y la intención de compra que generaron el formulario. La vista comprueba ambas contra la sesión y la orden persistida antes de aplicar las guardas existentes. Un formulario obsoleto termina con 409; no se modifica B-03D. La proyección de una orden cerrada consulta la misma elegibilidad de reinicio para no anunciar impago definitivo ante evidencia posterior, reserva o revisión. Una orden pagada con derecho concedido conserva la confirmación pública; el resultado nunca actúa como autoridad financiera.
+
+El polling tiene plazo absoluto de 60 segundos medido con `performance.now()`, peticiones secuenciales y cancelación de la petición activa mediante AbortController. Se mantiene consulta manual sin JavaScript. Las pruebas focalizadas PostgreSQL y de reloj simulado constan en el backlog. La validación visual y de red real en navegador permanece para V3; OBS-15 no está activada ni aceptada.
+
 ## Anexo BL-02C — Proyección pública sin autoridad financiera (4 de diciembre de 2026)
 
 La página pública y su endpoint de estado consumen únicamente Order, FinancialVerification, FinancialInvestigation, CheckoutClosureEvidence, PaymentProviderEvent y DeliveryEntitlement persistidos. No llaman al proveedor ni ejecutan conciliación. Un derecho concedido confirma el resultado de compra sin afirmar que SMTP ya entregó el aviso; un pago observado sin derecho queda retenido. La incidencia financiera y el cierre impago se distinguen de la espera. Los parámetros históricos `estado` no intervienen en la proyección. Para CheckoutRequest ya existentes, el servicio mantiene la huella idempotente y las URLs previas; las sesiones nuevas usan una referencia pública neutral validada contra la sesión del comprador.
