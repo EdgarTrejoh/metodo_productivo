@@ -60,18 +60,22 @@ class FinancialConfirmationTests(TransactionTestCase):
     databases = {'default'}
     role_passwords = {}
 
-    def assert_current_recovery_schema(self):
+    def assert_current_recovery_schema(self, *, leaf='0024'):
         """Una reversión parcial no puede contaminar la prueba siguiente."""
+        self.assertIn(leaf, ('0023', '0024'))
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='store' "
                            "AND name IN ('0020_checkout_delivery_identity', "
                            "'0021_recovery_outbox', '0022_async_capture_evidence', "
                            "'0023_financial_investigation', "
                            "'0024_checkout_closure_evidence') ORDER BY name")
-            self.assertEqual([row[0] for row in cursor.fetchall()], [
+            expected = [
                 '0020_checkout_delivery_identity', '0021_recovery_outbox',
                 '0022_async_capture_evidence', '0023_financial_investigation',
-                '0024_checkout_closure_evidence'])
+            ]
+            if leaf == '0024':
+                expected.append('0024_checkout_closure_evidence')
+            self.assertEqual([row[0] for row in cursor.fetchall()], expected)
             cursor.execute("SELECT column_name FROM information_schema.columns "
                            "WHERE table_schema='public' "
                            "AND table_name='store_deliveryrecoveryrequest' "
@@ -89,7 +93,11 @@ class FinancialConfirmationTests(TransactionTestCase):
             cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
             self.assertIsNotNone(cursor.fetchone()[0])
             cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
-            self.assertIsNotNone(cursor.fetchone()[0])
+            closure_table = cursor.fetchone()[0]
+            if leaf == '0024':
+                self.assertIsNotNone(closure_table)
+            else:
+                self.assertIsNone(closure_table)
 
     def assert_partially_reverted_recovery_schema(self):
         with connection.cursor() as cursor:
@@ -1916,68 +1924,45 @@ class FinancialConfirmationTests(TransactionTestCase):
             verification=ready, result='valid').count(), 1)
         self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
 
-    def test_bl01_absent_and_invalid_checkout_email_hold_observed_payment(self):
-        for email, reason in ((None, 'identity_absent'), ('not-an-email', 'identity_invalid')):
-            with self.subTest(reason=reason):
-                finance = self.role_connection('mp_b03d_test_finance')
-                self.provider.sessions[self.session_id] = replace(
-                    self.provider.sessions[self.session_id], customer_email=email)
-                result = reconcile_simulated_payment(order_id=self.order.pk,
-                    provider=self.provider, finance_connection=finance)
-                self.assertEqual((result.state, result.reason), ('review', reason))
-                self.assertEqual(FinancialVerification.objects.filter(
-                    order=self.order, state='review', reason_code=reason,
-                    paid_at__isnull=False).count(), 1)
-                self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
-                    verification_id__in=FinancialVerification.objects.filter(order=self.order)
-                    .values('pk')).count(), 1)
-                self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
-                browser_return = RequestFactory().get('/tienda/resultado/?estado=cancelado')
-                browser_return.session = {'last_checkout_order': str(self.order.public_id)}
-                message = store_result_view(browser_return).content.decode()
-                self.assertIn('pago TEST está registrado', message)
-                self.assertNotIn('No se ha confirmado el pago', message)
-                with self.assertRaisesRegex(CheckoutPending, 'pago en revisión'):
-                    start_checkout(order_id=self.order.pk, operation_id=self.operation,
-                        request_idempotency_key=self.key,
-                        provider=SimulatedCheckoutProvider(prices={},
-                            account_id='acct_synthetic', environment='test'),
-                        return_origin='https://example.invalid')
-                again = reconcile_simulated_payment(order_id=self.order.pk,
-                    provider=self.provider, finance_connection=finance)
-                self.assertEqual((again.state, again.verification_id),
-                                 ('review', result.verification_id))
-                self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
-                    verification__order=self.order).count(), 1)
-                # Cada variante usa una nueva orden; la siguiente subprueba la crea abajo.
-                if reason == 'identity_absent':
-                    self._new_checkout_for_identity_case()
+    def test_bl01_absent_checkout_email_holds_observed_payment(self):
+        self._assert_checkout_email_holds_observed_payment(None, 'identity_absent')
 
-    def _new_checkout_for_identity_case(self):
-        second_root = Path(self.temp.name) / 'identity-case-2'
-        second_root.mkdir()
-        second_settings = override_settings(PRIVATE_PRODUCT_ROOT=second_root)
-        second_settings.enable()
-        self.addCleanup(second_settings.disable)
-        self.product, self.version, self.order, checkout_provider, self.file = checkout_fixture(
-            second_root, f'identity-{uuid.uuid4().hex}')
-        self.operation = uuid.uuid4()
-        self.key = uuid.uuid4()
-        self.session_id = start_checkout(order_id=self.order.pk, operation_id=self.operation,
-            request_idempotency_key=self.key, provider=checkout_provider,
-            return_origin='https://example.invalid').session_id
-        self.attempt_id = PaymentAttempt.objects.get(order=self.order).pk
-        self.intent_id = f'pi_test_{uuid.uuid4().hex}'
-        self.provider.sessions = {self.session_id: replace(next(iter(self.provider.sessions.values())),
-            id=self.session_id, payment_intent_id=self.intent_id,
-            client_reference_id=str(self.order.public_id))}
-        self.provider.intents = {self.intent_id: replace(next(iter(self.provider.intents.values())),
-            id=self.intent_id)}
-        self.provider.lines = {self.session_id: (ProviderLine('price_synthetic',
-            'prod_synthetic', 1, 49900, 'MXN'),)}
-        self.provider.events = {'evt_success_second': ProviderEvent('evt_success_second',
-            'acct_synthetic', 'test', 'payment_intent.succeeded', self.intent_id,
-            self.success_time)}
+    def test_bl01_invalid_checkout_email_holds_observed_payment(self):
+        self._assert_checkout_email_holds_observed_payment('not-an-email', 'identity_invalid')
+
+    def _assert_checkout_email_holds_observed_payment(self, email, reason):
+        # Each test has its own setUp order, Session and financial evidence.
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], customer_email=email)
+        result = reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((result.state, result.reason), ('review', reason))
+        self.assertEqual(FinancialVerification.objects.filter(
+            order=self.order, state='review', reason_code=reason,
+            paid_at__isnull=False).count(), 1)
+        self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+            verification_id__in=FinancialVerification.objects.filter(order=self.order)
+            .values('pk')).count(), 1)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        browser_return = RequestFactory().get(
+            '/tienda/resultado/?pedido=' + str(self.order.public_id) + '&estado=cancelado')
+        browser_return.session = {'last_checkout_order': str(self.order.public_id)}
+        message = store_result_view(browser_return).content.decode()
+        self.assertIn('pago TEST está registrado', message)
+        self.assertNotIn('No se ha confirmado el pago', message)
+        with self.assertRaisesRegex(CheckoutPending, 'pago en revisión'):
+            start_checkout(order_id=self.order.pk, operation_id=self.operation,
+                request_idempotency_key=self.key,
+                provider=SimulatedCheckoutProvider(prices={},
+                    account_id='acct_synthetic', environment='test'),
+                return_origin='https://example.invalid')
+        again = reconcile_simulated_payment(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((again.state, again.verification_id),
+                         ('review', result.verification_id))
+        self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
+            verification__order=self.order).count(), 1)
 
     def test_bl01_different_authenticated_session_observation_blocks_grant(self):
         finance = self.role_connection('mp_b03d_test_finance')
@@ -3505,16 +3490,17 @@ class FinancialConfirmationTests(TransactionTestCase):
                 cursor.execute("SELECT to_regclass('public.store_financialinvestigationobservation')")
                 self.assertIsNone(cursor.fetchone()[0])
             call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
-            self.assert_current_recovery_schema()
+            self.assert_current_recovery_schema(leaf='0023')
             unchanged = DeliveryEntitlement.objects.get(pk=first.entitlement_id)
             self.assertEqual((self.order.pk, first.verification_id, unchanged.file_sha256,
                               unchanged.expires_at, unchanged.download_limit), before)
             self._bl02_case(order=self.order)
             with self.assertRaisesRegex(RuntimeError, 'investigation evidence exists'):
                 call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
-            self.assert_current_recovery_schema()
+            self.assert_current_recovery_schema(leaf='0023')
         finally:
             call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
 
     def test_bl02_ri_a4_event_target_accepts_only_exact_correlated_verification(self):
         body = event_body(session_id=self.session_id, operation_id=self.operation,
@@ -3716,9 +3702,10 @@ class FinancialConfirmationTests(TransactionTestCase):
         try:
             with self.assertRaisesRegex(RuntimeError, 'corroborated'):
                 call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
-            self.assert_current_recovery_schema()
+            self.assert_current_recovery_schema(leaf='0023')
         finally:
             call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
+            self.assert_current_recovery_schema()
 
 
 class IdentityMigrationCompatibilityTests(TransactionTestCase):

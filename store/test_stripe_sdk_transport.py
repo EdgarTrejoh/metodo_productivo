@@ -181,8 +181,10 @@ class StripeSDKRecoveryTests(TestCase):
         self.http.operation_id = self.operation
         self.http.session = self.http._session()
         self.http.session['client_reference_id'] = str(self.order.public_id)
-        self.http.session['success_url'] = 'https://example.invalid/tienda/resultado/?estado=pendiente'
-        self.http.session['cancel_url'] = 'https://example.invalid/tienda/resultado/?estado=cancelado'
+        result_url = ('https://example.invalid/tienda/resultado/?pedido='
+                      + str(self.order.public_id))
+        self.http.session['success_url'] = result_url
+        self.http.session['cancel_url'] = result_url
         self.provider = self.new_provider()
 
     def new_provider(self):
