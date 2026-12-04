@@ -33,6 +33,8 @@ class ProviderSession:
     amount_tax: int = 0
     amount_shipping: int = 0
     customer_email: str | None = None
+    payment_intent_presence: str = 'unknown'
+    operation_id: str = ''
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,14 @@ class SimulatedFinancialProvider:
 
     def get_charge(self, charge_id):
         return self._get(self.charges, charge_id, 'charge')
+
+    def get_charges_for_intent(self, intent_id):
+        self.calls.append(('charges_for_intent', intent_id))
+        if self.fail_next:
+            self.fail_next = False
+            raise SimulatedProviderUnavailable('provider_temporarily_unavailable')
+        return tuple(charge for charge in self.charges.values()
+                     if charge.payment_intent_id == intent_id)
 
     def find_success_events(self, intent_id):
         self.calls.append(('success_events', intent_id))

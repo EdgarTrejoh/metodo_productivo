@@ -15,7 +15,7 @@ from .delivery_services import active_reservation_cutoff, download_counts
 from .financial_exception_codes import classify_exception
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
-from .models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
+from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
     DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
@@ -144,6 +144,13 @@ class PaymentAttemptAdmin(StoreReadOnlyAdmin):
 class CheckoutRequestAdmin(StoreReadOnlyAdmin):
     list_display = ('attempt', 'state', 'started_at', 'session_expires_at')
     list_filter = ('state', 'started_at')
+
+
+class CheckoutClosureEvidenceAdmin(StoreReadOnlyAdmin):
+    list_display = ('order', 'attempt', 'session_id', 'pi_presence',
+                    'result', 'reason_code', 'checked_at', 'closed_at')
+    list_filter = ('pi_presence', 'result', 'checked_at')
+    search_fields = ('order__public_id', 'session_id', 'payment_intent_id')
 
 
 class PaymentProviderEventAdmin(StoreReadOnlyAdmin):

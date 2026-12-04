@@ -27,6 +27,8 @@ IDENTITY_OR_FILE = frozenset({
 
 
 def classify_exception(reason, *, after_grant=False):
+    if reason in ('paid_after_unpaid_closure', 'priority_financial_review'):
+        return 'Prioridad: pago observado tras cierre impago'
     if after_grant:
         return 'Incidencia posterior a la concesión'
     if reason in TEMPORARY:

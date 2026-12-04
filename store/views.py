@@ -4,6 +4,7 @@ import uuid
 from django import forms
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import csrf_exempt
@@ -17,7 +18,8 @@ from store.stripe_test_provider import StripeProviderDataError, StripeTestProvid
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
 from .models import (CheckoutRequest, DeliveryEntitlement, DigitalProduct,
-                     FinancialVerification, Order, PaymentAttempt)
+                     FinancialInvestigation, FinancialVerification, Order,
+                     PaymentAttempt, PaymentProviderEvent)
 
 
 class RecoveryEmailForm(forms.Form):
@@ -101,7 +103,15 @@ def restart_checkout(request, slug):
                 and not PaymentAttempt.objects.filter(order=order,
                     state__in=PaymentAttempt.ACTIVE_STATES).exists()
                 and not CheckoutRequest.objects.filter(attempt__order=order,
-                    state=CheckoutRequest.State.UNCERTAIN).exists())
+                    state=CheckoutRequest.State.UNCERTAIN).exists()
+                and not FinancialInvestigation.objects.filter(order=order,
+                    kind=FinancialInvestigation.Kind.INCIDENT,
+                    reason_code='paid_after_unpaid_closure').exists()
+                and not PaymentProviderEvent.objects.filter(order=order).filter(
+                    Q(claimed_payment_status='paid') |
+                    Q(event_type__in=('checkout.session.completed',
+                        'checkout.session.async_payment_succeeded',
+                        'payment_intent.succeeded', 'charge.succeeded'))).exists())
             if not (paid_and_granted or safely_closed):
                 return render(request, 'store/checkout_error.html',
                     {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},

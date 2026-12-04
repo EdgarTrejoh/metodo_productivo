@@ -403,6 +403,72 @@ class CheckoutRequest(models.Model):
         super().save(*args, **kwargs)
 
 
+class CheckoutClosureEvidence(models.Model):
+    """Immutable, sanitized provider observation; never proves a payment."""
+
+    class Presence(models.TextChoices):
+        ABSENT = 'absent', 'Explicitly absent'
+        CANCELED = 'canceled', 'Canceled PaymentIntent'
+        UNKNOWN = 'unknown', 'Unknown'
+        INCOMPLETE = 'incomplete', 'Incomplete response'
+        ERROR = 'error', 'Provider query error'
+
+    class Result(models.TextChoices):
+        OBSERVED = 'observed', 'Observed'
+        CLOSED = 'closed', 'Closed unpaid'
+        REVIEW = 'review', 'Requires review'
+
+    source_key = models.UUIDField(unique=True)
+    order = models.ForeignKey('Order', on_delete=models.PROTECT)
+    attempt = models.ForeignKey('PaymentAttempt', on_delete=models.PROTECT)
+    checkout_request = models.ForeignKey('CheckoutRequest', on_delete=models.PROTECT)
+    provider_account_id = models.CharField(max_length=100)
+    environment = models.CharField(max_length=4)
+    session_id = models.CharField(max_length=255)
+    session_status = models.CharField(max_length=20)
+    session_payment_status = models.CharField(max_length=20)
+    pi_presence = models.CharField(max_length=12, choices=Presence.choices)
+    payment_intent_id = models.CharField(max_length=255, blank=True)
+    intent_status = models.CharField(max_length=20, blank=True)
+    intent_amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    intent_amount_received = models.PositiveBigIntegerField(null=True, blank=True)
+    intent_amount_capturable = models.PositiveBigIntegerField(null=True, blank=True)
+    intent_currency = models.CharField(max_length=3, blank=True)
+    charge_scan_complete = models.BooleanField(default=False)
+    charge_count = models.PositiveIntegerField(null=True, blank=True)
+    charge_facts_sha256 = models.CharField(max_length=64, blank=True)
+    amount_minor = models.PositiveBigIntegerField()
+    currency = models.CharField(max_length=3)
+    price_id = models.CharField(max_length=100)
+    product_id = models.CharField(max_length=100)
+    quantity = models.PositiveSmallIntegerField()
+    source = models.CharField(max_length=40)
+    result = models.CharField(max_length=12, choices=Result.choices, default=Result.OBSERVED)
+    reason_code = models.CharField(max_length=80, blank=True)
+    checked_at = models.DateTimeField()
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['order', 'checked_at'], name='store_close_order_checked_idx')]
+        constraints = [
+            models.CheckConstraint(condition=Q(environment='test'),
+                                   name='store_close_test_only'),
+            models.CheckConstraint(condition=Q(pi_presence__in=[
+                'absent', 'canceled', 'unknown', 'incomplete', 'error']),
+                name='store_close_presence_valid'),
+            models.CheckConstraint(condition=Q(result__in=['observed', 'closed', 'review']),
+                                   name='store_close_result_valid'),
+            models.CheckConstraint(condition=Q(amount_minor__gt=0, quantity=1, currency='MXN'),
+                                   name='store_close_terms_valid'),
+        ]
+
+    def save(self, *args, **kwargs):
+        raise ValidationError('La evidencia negativa requiere la operación financiera restringida.')
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('La evidencia negativa es persistente.')
+
+
 class PaymentProviderEvent(models.Model):
     """Recepción autenticada. No constituye autorización de pago."""
 

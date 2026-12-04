@@ -1,6 +1,7 @@
 """B-03D: pruebas con Stripe simulado y sesiones PostgreSQL de roles distintos."""
 
 import tempfile
+import json
 import uuid
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +28,8 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from store.admin import DeliveryEntitlementAdmin, FinancialInvestigationAdmin
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import CheckoutPending, start_checkout
+from store.checkout_closure import (close_unpaid_test_order,
+                                    investigate_late_test_payment)
 from store.delivery_services import (AccessDenied, _token, begin_download, completed_count,
     drain_recovery_outbox, ensure_access, recover_email, resolve_access,
     send_delivery_notice, stream_private_version)
@@ -34,13 +37,13 @@ from store.financial_provider import (ProviderCharge, ProviderEvidenceIncomplete
                                       ProviderUnavailable,
                                       ProviderEvent, ProviderIntent, ProviderLine,
                                       ProviderSession, SimulatedFinancialProvider)
-from store.financial_services import (_identity_value, _record_identity_with_key,
+from store.financial_services import (FinancialConflict, _identity_value, _record_identity_with_key,
                                       _reconcile_payment,
                                       reconcile_simulated_payment, reconcile_test_payment)
 from store.financial_investigations import process_investigation
 from store.stripe_test_provider import StripeTestProvider
 from store.test_stripe_test_provider import Page
-from store.models import (CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt,
+from store.models import (CheckoutClosureEvidence, CheckoutDeliveryIdentity, DeliveryAccess, DeliveryDownloadAttempt,
                           DeliveryEntitlement, FinancialInvestigation,
                           FinancialInvestigationObservation, FinancialVerification, Order, OrderAuditEvent,
                           PaymentAttempt, PaymentProviderEvent)
@@ -106,6 +109,7 @@ class FinancialConfirmationTests(TransactionTestCase):
         cls.role_passwords = {
             'mp_b03d_test_finance': uuid.uuid4().hex,
             'mp_b03d_test_web': uuid.uuid4().hex,
+            'mp_b03d_test_public': uuid.uuid4().hex,
         }
         with connection.cursor() as cursor:
             cursor.execute("""
@@ -116,9 +120,13 @@ class FinancialConfirmationTests(TransactionTestCase):
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_b03d_test_web') THEN
                   CREATE ROLE mp_b03d_test_web LOGIN;
                 END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_b03d_test_public') THEN
+                  CREATE ROLE mp_b03d_test_public LOGIN;
+                END IF;
               END $$;
               GRANT mp_b03d_executor_test TO mp_b03d_test_finance;
               GRANT USAGE ON SCHEMA public TO mp_b03d_test_web;
+              GRANT USAGE ON SCHEMA public TO mp_b03d_test_public;
               GRANT SELECT, UPDATE ON public.store_order, public.store_paymentattempt,
                 public.store_paymentproviderevent TO mp_b03d_test_web;
               GRANT SELECT ON public.store_deliveryentitlement TO mp_b03d_test_web;
@@ -126,6 +134,9 @@ class FinancialConfirmationTests(TransactionTestCase):
               GRANT USAGE, SELECT ON SEQUENCE public.store_deliveryaccess_id_seq
                 TO mp_b03d_test_web;
               GRANT INSERT ON public.store_deliveryentitlement TO mp_b03d_test_web;
+              GRANT INSERT ON public.store_orderauditevent TO mp_b03d_test_web;
+              GRANT USAGE, SELECT ON SEQUENCE public.store_orderauditevent_id_seq
+                TO mp_b03d_test_web;
               GRANT SELECT, INSERT ON public.store_financialinvestigation TO mp_b03d_test_web;
               GRANT USAGE, SELECT ON SEQUENCE public.store_financialinvestigation_id_seq
                 TO mp_b03d_test_web;
@@ -194,6 +205,465 @@ class FinancialConfirmationTests(TransactionTestCase):
         charge = ProviderCharge('ch_synthetic', self.intent_id, 'acct_synthetic',
             'test', True, 49900, 49900, 'MXN', 0, False)
         self.provider.charges['ch_synthetic'] = replace(charge, **changes)
+
+    def _expired_session(self, *, presence='absent', intent_id=''):
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], status='expired',
+            payment_status='unpaid', payment_intent_id=intent_id,
+            payment_intent_presence=presence, operation_id=str(self.operation),
+            customer_email=None)
+
+    def test_bl02b_explicit_absence_closes_atomically_and_idempotently(self):
+        self._expired_session()
+        finance = self.role_connection('mp_b03d_test_finance')
+        result = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual(result.state, 'closed')
+        self.order.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(pk=self.attempt_id)
+        evidence = CheckoutClosureEvidence.objects.get(pk=result.evidence_id)
+        self.assertEqual((self.order.state, attempt.state, evidence.pi_presence,
+                          evidence.result), ('closed_unpaid', 'expired', 'absent', 'closed'))
+        self.assertEqual(attempt.checkout_session_id, self.session_id)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        self.assertEqual(CheckoutClosureEvidence.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02b_canceled_zero_closes_but_capture_blocks(self):
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], status='canceled',
+            amount_received=0, amount_capturable=0)
+        self.provider.events.clear()
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'closed')
+        self.assertEqual(CheckoutClosureEvidence.objects.get(order=self.order).pi_presence,
+                         'canceled')
+
+    def test_bl02b_unknown_and_incomplete_do_not_close(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session(presence='unknown')
+        result = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual(result.reason, 'payment_intent_unknown')
+        self.assertEqual(CheckoutClosureEvidence.objects.get(order=self.order).pi_presence,
+                         'unknown')
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], status='canceled', amount_received=1,
+            amount_capturable=0)
+        result = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual(result.reason, 'payment_intent_not_proven_unpaid')
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.AWAITING_PAYMENT)
+        self.assertEqual(CheckoutClosureEvidence.objects.filter(order=self.order).count(), 2)
+
+    def test_bl02b_prior_financial_contradiction_blocks_later_negative_claim(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], status='canceled',
+            amount_received=1, amount_capturable=0)
+        self.provider.events.clear()
+        first = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((first.state, first.reason),
+                         ('review', 'payment_intent_not_proven_unpaid'))
+        self.assertEqual(CheckoutClosureEvidence.objects.get(pk=first.evidence_id).result,
+                         'review')
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], amount_received=0)
+        with self.assertRaisesRegex(psycopg.Error, 'closure requires complete unpaid evidence'):
+            close_unpaid_test_order(order_id=self.order.pk,
+                provider=self.provider, finance_connection=finance)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.AWAITING_PAYMENT)
+        self.assertEqual(CheckoutClosureEvidence.objects.filter(order=self.order).count(), 1)
+
+    def test_bl02b_transient_unknown_can_be_followed_by_explicit_absence(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session(presence='unknown')
+        first = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((first.state, first.reason), ('pending', 'payment_intent_unknown'))
+        self._expired_session(presence='absent')
+        second = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual(second.state, 'closed')
+        self.assertNotEqual(first.evidence_id, second.evidence_id)
+        self.assertEqual(list(CheckoutClosureEvidence.objects.filter(order=self.order)
+            .order_by('pk').values_list('result', flat=True)), ['observed', 'closed'])
+
+    def test_bl02b_worker_closes_expired_bound_session(self):
+        from store.management.commands.process_test_payments import Command
+        self._expired_session()
+        finance = self.role_connection('mp_b03d_test_finance')
+        with patch('store.management.commands.process_test_payments.drain_recovery_outbox'):
+            Command()._cycle(self.provider, finance)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.CLOSED_UNPAID)
+        self.assertEqual(CheckoutClosureEvidence.objects.filter(order=self.order,
+            result='closed').count(), 1)
+
+    def test_bl02b_exact_commercial_and_account_correlation_required(self):
+        self._expired_session()
+        original = self.provider.sessions[self.session_id]
+        finance = self.role_connection('mp_b03d_test_finance')
+        for field, value in (
+            ('account_id', 'acct_other'), ('environment', 'live'),
+            ('client_reference_id', str(uuid.uuid4())),
+            ('operation_id', str(uuid.uuid4())), ('amount_total', 49901),
+            ('currency', 'USD'),
+        ):
+            with self.subTest(field=field):
+                self.provider.sessions[self.session_id] = replace(original, **{field: value})
+                result = close_unpaid_test_order(order_id=self.order.pk,
+                    provider=self.provider, finance_connection=finance)
+                self.assertEqual(result.reason, 'provider_purchase_mismatch')
+        self.provider.sessions[self.session_id] = original
+        self.provider.lines[self.session_id] = (
+            replace(self.provider.lines[self.session_id][0], product_id='prod_other'),)
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).reason,
+            'provider_purchase_mismatch')
+        self.assertFalse(CheckoutClosureEvidence.objects.filter(order=self.order).exists())
+
+    def test_bl02b_unbound_intention_remains_open_without_recreating_session(self):
+        other_root = Path(self.temp.name) / 'unbound'
+        other_root.mkdir()
+        with override_settings(PRIVATE_PRODUCT_ROOT=other_root):
+            _, _, order, _, _ = checkout_fixture(other_root, f'unbound-{uuid.uuid4().hex}')
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.provider.calls.clear()
+        result = close_unpaid_test_order(order_id=order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((result.state, result.reason), ('review', 'order_not_open'))
+        self.assertEqual(self.provider.calls, [])
+        self.assertFalse(CheckoutClosureEvidence.objects.filter(order=order).exists())
+
+    def test_bl02b_hold_and_signed_paid_event_prevent_closure(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        self._bl02_case(kind='hold', order=self.order)
+        with self.assertRaisesRegex(psycopg.Error, 'closure requires complete unpaid evidence'):
+            close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+                finance_connection=finance)
+        self.assertFalse(CheckoutClosureEvidence.objects.filter(order=self.order).exists())
+
+    def test_bl02b_signed_payment_event_prevents_negative_transition(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        self.assertEqual(event.state, PaymentProviderEvent.State.PENDING)
+        with self.assertRaisesRegex(psycopg.Error, 'closure requires complete unpaid evidence'):
+            close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+                finance_connection=finance)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.AWAITING_PAYMENT)
+        self.assertFalse(CheckoutClosureEvidence.objects.filter(order=self.order).exists())
+
+    def test_bl02b_canceled_charge_and_query_error_preserve_uncertainty(self):
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        self.provider.intents[self.intent_id] = replace(
+            self.provider.intents[self.intent_id], status='canceled',
+            amount_received=0, amount_capturable=0)
+        self.provider.events.clear()
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.provider.get_charges_for_intent = Mock(side_effect=ProviderUnavailable('synthetic'))
+        self.assertEqual(close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance).state, 'pending')
+        self.provider.get_charges_for_intent = Mock(return_value=(ProviderCharge(
+            'ch_synthetic', self.intent_id, 'acct_synthetic', 'test', True,
+            49900, 49900, 'MXN', 0, False),))
+        result = close_unpaid_test_order(order_id=self.order.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((result.state, result.reason),
+                         ('review', 'payment_intent_not_proven_unpaid'))
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.AWAITING_PAYMENT)
+
+    def test_bl02b_two_finance_workers_close_once(self):
+        self._expired_session()
+        finance = [self.role_connection('mp_b03d_test_finance') for _ in range(2)]
+        barrier = Barrier(2)
+        original = self.provider.get_session
+
+        def query(session_id):
+            barrier.wait(timeout=5)
+            return original(session_id)
+
+        self.provider.get_session = query
+
+        def worker(finance_connection):
+            try:
+                return close_unpaid_test_order(order_id=self.order.pk,
+                    provider=self.provider, finance_connection=finance_connection)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(worker, finance))
+        self.assertEqual([result.state for result in results], ['closed', 'closed'])
+        self.assertEqual(CheckoutClosureEvidence.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(OrderAuditEvent.objects.filter(order=self.order,
+            action='provider_unpaid_closure').count(), 1)
+
+    def test_bl02b_closure_and_financial_confirmation_are_exclusive(self):
+        paid_provider = self.provider
+        closed_provider = deepcopy(self.provider)
+        closed_provider.sessions[self.session_id] = replace(
+            closed_provider.sessions[self.session_id], status='expired',
+            payment_status='unpaid', payment_intent_id='',
+            payment_intent_presence='absent', operation_id=str(self.operation))
+        barrier = Barrier(2)
+        for provider in (paid_provider, closed_provider):
+            original = provider.get_session
+            def query(session_id, original=original):
+                barrier.wait(timeout=5)
+                return original(session_id)
+            provider.get_session = query
+        finance_paid = self.role_connection('mp_b03d_test_finance')
+        finance_close = self.role_connection('mp_b03d_test_finance')
+
+        def paid():
+            try:
+                return reconcile_simulated_payment(order_id=self.order.pk,
+                    provider=paid_provider, finance_connection=finance_paid).state
+            except (PaymentAttempt.DoesNotExist, FinancialConflict,
+                    psycopg.errors.RaiseException):
+                return 'blocked'
+            finally:
+                connections.close_all()
+
+        def close():
+            try:
+                return close_unpaid_test_order(order_id=self.order.pk,
+                    provider=closed_provider, finance_connection=finance_close).state
+            except psycopg.errors.RaiseException:
+                return 'blocked'
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            paid_future = pool.submit(paid)
+            close_future = pool.submit(close)
+            paid_state, close_state = paid_future.result(), close_future.result()
+        self.order.refresh_from_db()
+        if self.order.state == Order.State.PAID:
+            self.assertEqual((paid_state, close_state), ('applied', 'blocked'))
+            self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
+            self.assertFalse(CheckoutClosureEvidence.objects.filter(order=self.order).exists())
+        else:
+            self.assertEqual(self.order.state, Order.State.CLOSED_UNPAID)
+            self.assertEqual((paid_state, close_state), ('blocked', 'closed'))
+            self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02b_closed_intention_can_restart_but_late_payment_blocks(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance)
+        request = RequestFactory().post('/tienda/reiniciar/')
+        request.session = {f'checkout_intent_{self.product.pk}': {
+            'creation_key': str(self.order.creation_key)}}
+        response = restart_checkout(request, self.product.slug)
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(f'checkout_intent_{self.product.pk}', request.session)
+        body = event_body(session_id=self.session_id, operation_id=self.operation,
+                          order_id=self.order.public_id)
+        receive_authenticated_event(body, signed(body), CONFIG)
+        request = RequestFactory().post('/tienda/reiniciar/')
+        request.session = {f'checkout_intent_{self.product.pk}': {
+            'creation_key': str(self.order.creation_key)}}
+        self.assertEqual(restart_checkout(request, self.product.slug).status_code, 409)
+
+    def test_bl02b_web_cannot_close_or_write_negative_evidence(self):
+        web = self.role_connection('mp_b03d_test_web')
+        with self.assertRaises(psycopg.Error):
+            with web.cursor() as cursor:
+                cursor.execute('SELECT public.store_bl02b_close(1)')
+        with self.assertRaises(psycopg.Error):
+            with web.cursor() as cursor:
+                cursor.execute('INSERT INTO public.store_checkoutclosureevidence '
+                               '(source_key) VALUES (%s::uuid)', (str(uuid.uuid4()),))
+        anonymous = self.role_connection('mp_b03d_test_public')
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            with anonymous.cursor() as cursor:
+                cursor.execute('SELECT public.store_bl02b_close(1)')
+
+    def test_bl02b_migration_preserves_existing_purchase_and_blocks_loss(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self.order.refresh_from_db()
+        before = (self.order.state, self.order.amount_minor,
+                  self.order.stripe_price_id_snapshot,
+                  PaymentAttempt.objects.get(pk=self.attempt_id).checkout_session_id,
+                  OrderAuditEvent.objects.filter(order=self.order).count())
+        try:
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
+                self.assertIsNone(cursor.fetchone()[0])
+        finally:
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.state, self.order.amount_minor,
+                          self.order.stripe_price_id_snapshot,
+                          PaymentAttempt.objects.get(pk=self.attempt_id).checkout_session_id,
+                          OrderAuditEvent.objects.filter(order=self.order).count()), before)
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance)
+        with self.assertRaisesRegex(RuntimeError, 'negative evidence exists'):
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
+            self.assertIsNotNone(cursor.fetchone()[0])
+
+    def test_bl02b_0023_to_0024_preserves_paid_right_and_access(self):
+        result = self.reconcile()
+        entitlement = DeliveryEntitlement.objects.get(pk=result.entitlement_id)
+        access = ensure_access(entitlement)
+        before = (entitlement.pk, entitlement.paid_at, entitlement.expires_at,
+                  entitlement.file_sha256, entitlement.download_limit,
+                  access.pk, access.email, access.token_generation)
+        try:
+            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT to_regclass('public.store_checkoutclosureevidence')")
+                self.assertIsNone(cursor.fetchone()[0])
+        finally:
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
+        entitlement.refresh_from_db()
+        access.refresh_from_db()
+        self.assertEqual((entitlement.pk, entitlement.paid_at, entitlement.expires_at,
+                          entitlement.file_sha256, entitlement.download_limit,
+                          access.pk, access.email, access.token_generation), before)
+        self.assertEqual(CheckoutClosureEvidence.objects.count(), 0)
+
+    def test_bl02b_ri_a4_07_web_cannot_forge_financial_requery(self):
+        event = PaymentProviderEvent.objects.create(
+            provider='stripe', provider_account_id='acct_synthetic',
+            environment='test', external_event_id=f'evt_{uuid.uuid4().hex}',
+            event_type='checkout.session.completed', external_object_id=self.session_id,
+            raw_sha256='0'*64, provider_created_at=timezone.now(),
+            verified_at=timezone.now(), state='verified')
+        event.order = self.order
+        event.attempt_id = self.attempt_id
+        event.state = 'pending_reconciliation'
+        event.save(update_fields=['order', 'attempt', 'state'])
+        web = self.role_connection('mp_b03d_test_web')
+        with self.assertRaisesRegex(psycopg.Error, 'unauthorized requery audit'):
+            with web.cursor() as cursor:
+                cursor.execute('INSERT INTO public.store_orderauditevent '
+                    '(order_id,attempt_id,operation_id,subject,actor,actor_ref,action,'
+                    'from_state,to_state,reason,correlation_id,occurred_at) VALUES '
+                    '(%s,%s,%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s::uuid,now())',
+                    (self.order.pk,self.attempt_id,str(uuid.uuid4()),'attempt','system',
+                     f'event:{event.pk}','late_event_requery','pending','ready',
+                     '0'*64,str(uuid.uuid4())))
+        with web.cursor() as cursor:
+            cursor.execute('INSERT INTO public.store_orderauditevent '
+                '(order_id,attempt_id,operation_id,subject,actor,actor_ref,action,'
+                'from_state,to_state,reason,occurred_at) VALUES '
+                '(%s,%s,%s::uuid,%s,%s,%s,%s,%s,%s,%s,now())',
+                (self.order.pk,self.attempt_id,str(uuid.uuid4()),'attempt','system',
+                 'web','ordinary_note','','',''))
+
+    def test_bl02b_ri_a4_07_financial_requery_is_bound_to_one_event(self):
+        self.async_capture()
+        applied = self.reconcile()
+        body_a = event_body(session_id=self.session_id, operation_id=self.operation,
+                            order_id=self.order.public_id)
+        body_b = event_body(session_id=self.session_id, operation_id=self.operation,
+                            order_id=self.order.public_id)
+        first, _ = receive_authenticated_event(body_a, signed(body_a), CONFIG)
+        second, _ = receive_authenticated_event(body_b, signed(body_b), CONFIG)
+        finance = self.role_connection('mp_b03d_test_finance')
+        result, identity_key = _record_identity_with_key(finance,
+            applied.verification_id, self.identity_email, source=f'late-event-{first.pk}')
+        self.assertEqual(result, 'valid')
+        with finance.cursor() as cursor:
+            cursor.execute('SELECT public.store_bl02_record_requery('
+                '%s::bigint,%s::bigint,%s::uuid,%s)',
+                (first.pk, applied.verification_id, str(identity_key), '0'*64))
+            audit_id = cursor.fetchone()[0]
+            self.assertEqual(OrderAuditEvent.objects.get(pk=audit_id).actor_ref,
+                             f'event:{first.pk}')
+            with self.assertRaisesRegex(psycopg.errors.RaiseException,
+                                        'does not corroborate'):
+                cursor.execute('SELECT public.store_bl02_corrob_event('
+                    '%s::bigint,%s::bigint,%s::uuid,%s::bigint)',
+                    (second.pk, applied.verification_id, str(identity_key), audit_id))
+            cursor.execute('SELECT public.store_bl02_corrob_event('
+                '%s::bigint,%s::bigint,%s::uuid,%s::bigint)',
+                (first.pk, applied.verification_id, str(identity_key), audit_id))
+            self.assertTrue(cursor.fetchone()[0])
+
+    def test_bl02b_late_paid_webhook_creates_priority_incident_without_grant(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance)
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], status='complete',
+            payment_status='paid', payment_intent_id=self.intent_id,
+            payment_intent_presence='present')
+        body_data = json.loads(event_body(session_id=self.session_id,
+            operation_id=self.operation, order_id=self.order.public_id))
+        body_data['data']['object']['payment_intent'] = self.intent_id
+        body = json.dumps(body_data, sort_keys=True).encode()
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        self.assertEqual(event.state, PaymentProviderEvent.State.PENDING)
+        result = investigate_late_test_payment(event_id=event.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual((result.state, result.reason),
+                         ('review', 'paid_after_unpaid_closure'))
+        case = FinancialInvestigation.objects.get(pk=result.evidence_id)
+        self.assertEqual((case.state, case.reason_code, case.provider_event_id),
+                         ('review', 'paid_after_unpaid_closure', event.pk))
+        self.assertEqual(investigate_late_test_payment(event_id=event.pk,
+            provider=self.provider, finance_connection=finance).evidence_id, case.pk)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.state, Order.State.CLOSED_UNPAID)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
+
+    def test_bl02b_late_different_intent_remains_contradictory_and_prioritized(self):
+        finance = self.role_connection('mp_b03d_test_finance')
+        self._expired_session(presence='present', intent_id=self.intent_id)
+        original_intent = self.provider.intents[self.intent_id]
+        self.provider.intents[self.intent_id] = replace(original_intent,
+            status='canceled', amount_received=0, amount_capturable=0)
+        self.provider.events.clear()
+        close_unpaid_test_order(order_id=self.order.pk, provider=self.provider,
+            finance_connection=finance)
+        later_intent_id = f'pi_test_{uuid.uuid4().hex}'
+        self.provider.intents[later_intent_id] = replace(original_intent, id=later_intent_id)
+        self.provider.events['evt_later'] = ProviderEvent('evt_later',
+            'acct_synthetic', 'test', 'payment_intent.succeeded', later_intent_id,
+            self.success_time)
+        self.provider.sessions[self.session_id] = replace(
+            self.provider.sessions[self.session_id], status='complete',
+            payment_status='paid', payment_intent_id=later_intent_id,
+            payment_intent_presence='present')
+        body_data = json.loads(event_body(session_id=self.session_id,
+            operation_id=self.operation, order_id=self.order.public_id))
+        body_data['data']['object']['payment_intent'] = later_intent_id
+        body = json.dumps(body_data, sort_keys=True).encode()
+        event, _ = receive_authenticated_event(body, signed(body), CONFIG)
+        self.assertEqual(event.state, PaymentProviderEvent.State.CONTRADICTION)
+        result = investigate_late_test_payment(event_id=event.pk,
+            provider=self.provider, finance_connection=finance)
+        self.assertEqual(result.reason, 'paid_after_unpaid_closure')
+        self.assertEqual(FinancialInvestigation.objects.get(pk=result.evidence_id).state,
+                         'review')
+        self.assertEqual(PaymentProviderEvent.objects.get(pk=event.pk).state,
+                         PaymentProviderEvent.State.CONTRADICTION)
+        self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
 
     def test_bl02_async_capture_full_path_and_idempotence(self):
         self.async_capture()
@@ -343,7 +813,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             with self.assertRaisesRegex(RuntimeError, 'async evidence exists'):
                 call_command('migrate', 'store', '0021', verbosity=0, interactive=False)
         finally:
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
         self.assert_current_recovery_schema()
         self.assertEqual(FinancialVerification.objects.get(order=self.order).capture_method,
                          'automatic_async')
@@ -833,7 +1303,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                           connection.introspection.table_names())
             self.assertTrue(Order.objects.filter(pk=self.order.pk).exists())
         finally:
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_rollback_refuses_identity_evidence(self):
@@ -848,7 +1318,7 @@ class FinancialConfirmationTests(TransactionTestCase):
             self.assertEqual(CheckoutDeliveryIdentity.objects.filter(
                 verification=ready).count(), 1)
         finally:
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
 
     def test_bl01_open_checkout_does_not_record_absent_identity(self):
@@ -2181,7 +2651,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                 call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
         finally:
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
 
     def test_bl02_ri_a4_event_target_accepts_only_exact_correlated_verification(self):
         body = event_body(session_id=self.session_id, operation_id=self.operation,
@@ -2385,7 +2855,7 @@ class FinancialConfirmationTests(TransactionTestCase):
                 call_command('migrate', 'store', '0022', verbosity=0, interactive=False)
             self.assert_current_recovery_schema()
         finally:
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)
 
 
 class IdentityMigrationCompatibilityTests(TransactionTestCase):
@@ -2623,4 +3093,4 @@ class IdentityMigrationCompatibilityTests(TransactionTestCase):
                         order_id=pending_order.pk).exists())
         finally:
             # Keep the test database on the current graph for runner teardown.
-            call_command('migrate', 'store', '0023', verbosity=0, interactive=False)
+            call_command('migrate', 'store', '0024', verbosity=0, interactive=False)

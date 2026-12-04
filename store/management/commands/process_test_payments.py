@@ -13,6 +13,8 @@ from datetime import timedelta
 
 from store.delivery_services import (drain_recovery_outbox, ensure_access,
                                      send_delivery_notice)
+from store.checkout_closure import (close_unpaid_test_order,
+                                    investigate_late_test_payment)
 from store.financial_services import reconcile_test_payment
 from store.financial_investigations import process_investigation
 from store.models import (CheckoutRequest, DeliveryEntitlement, FinancialInvestigation,
@@ -67,7 +69,8 @@ class Command(BaseCommand):
                 finance.rollback()
         candidates = {}
         events = PaymentProviderEvent.objects.filter(
-            environment='test', state=PaymentProviderEvent.State.PENDING,
+            environment='test', state__in=(PaymentProviderEvent.State.PENDING,
+                                           PaymentProviderEvent.State.CONTRADICTION),
             event_type__in=('checkout.session.completed', 'checkout.session.async_payment_succeeded'),
             order__isnull=False).exclude(order__financial_investigations__kind='hold',
                 order__financial_investigations__hold_active=True).order_by('pk')[:20]
@@ -89,6 +92,10 @@ class Command(BaseCommand):
                     bound = CheckoutRequest.objects.get(attempt__order_id=order_id,
                         state=CheckoutRequest.State.BOUND)
                     session = provider.get_session(bound.session_id)
+                    if session.status == 'expired' and session.payment_status == 'unpaid':
+                        close_unpaid_test_order(order_id=order_id, provider=provider,
+                            finance_connection=finance)
+                        continue
                     if session.status != 'complete' or session.payment_status != 'paid':
                         pending += 1
                         continue
@@ -105,6 +112,20 @@ class Command(BaseCommand):
                 pending += 1
         if candidates:
             self.stdout.write(f'test_reconciliation_applied={applied} pending={pending}')
+        late_events = PaymentProviderEvent.objects.filter(
+            environment='test', state=PaymentProviderEvent.State.PENDING,
+            event_type__in=('checkout.session.completed',
+                            'checkout.session.async_payment_succeeded'),
+            order__state=Order.State.CLOSED_UNPAID).exclude(
+            investigations__kind='incident',
+            investigations__reason_code='paid_after_unpaid_closure').order_by('pk')[:20]
+        for event_id in late_events.values_list('pk', flat=True):
+            try:
+                investigate_late_test_payment(event_id=event_id, provider=provider,
+                    finance_connection=finance)
+            except Exception as exc:
+                self.stderr.write('test_late_payment_error=' + type(exc).__name__)
+                finance.rollback()
         for entitlement in DeliveryEntitlement.objects.filter(environment='test',
                 status=DeliveryEntitlement.Status.ACTIVE).select_related('order').order_by('pk')[:20]:
             try:

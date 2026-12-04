@@ -17,12 +17,12 @@ from analytics.views import home_cta
 from content.admin import ArticleAdmin, MediaAssetAdmin, VideoAdmin
 from content.models import Article, MediaAsset, Video
 from content import views as content_views
-from store.admin import (CheckoutRequestAdmin, DeliveryAccessAdmin,
+from store.admin import (CheckoutClosureEvidenceAdmin, CheckoutRequestAdmin, DeliveryAccessAdmin,
     DeliveryDownloadAttemptAdmin, DeliveryEntitlementAdmin, DeliveryRecoveryRequestAdmin,
     DigitalProductAdmin, FinancialInvestigationAdmin,
     FinancialInvestigationObservationAdmin, FinancialVerificationAdmin, OrderAdmin, PaymentAttemptAdmin,
     PaymentProviderEventAdmin)
-from store.models import (CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
+from store.models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
     DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
@@ -49,7 +49,9 @@ site.register(DigitalProduct, DigitalProductAdmin)
 site.register(FinancialInvestigation, FinancialInvestigationAdmin)
 site.register(FinancialInvestigationObservation, FinancialInvestigationObservationAdmin)
 for model, configuration in ((Order, OrderAdmin), (PaymentAttempt, PaymentAttemptAdmin),
-        (CheckoutRequest, CheckoutRequestAdmin), (PaymentProviderEvent, PaymentProviderEventAdmin),
+        (CheckoutRequest, CheckoutRequestAdmin),
+        (CheckoutClosureEvidence, CheckoutClosureEvidenceAdmin),
+        (PaymentProviderEvent, PaymentProviderEventAdmin),
         (FinancialVerification, FinancialVerificationAdmin),
         (DeliveryEntitlement, DeliveryEntitlementAdmin), (DeliveryAccess, DeliveryAccessAdmin),
         (DeliveryDownloadAttempt, DeliveryDownloadAttemptAdmin),

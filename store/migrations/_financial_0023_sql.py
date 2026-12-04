@@ -83,6 +83,28 @@ EXECUTE FUNCTION public.store_bl02_observation_guard();
 """
 
 
+REQUERY_AUDIT_GUARD = """
+CREATE OR REPLACE FUNCTION public.store_bl02_requery_audit_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+  IF NEW.action='late_event_requery' AND (
+       current_user<>'mp_b03d_owner'
+       OR NOT pg_has_role(session_user,'mp_b03d_executor_test','member')
+       OR NEW.actor_ref !~ '^event:[0-9]+$'
+       OR NOT EXISTS (
+         SELECT 1 FROM public.store_paymentproviderevent e
+         WHERE e.id=substring(NEW.actor_ref FROM 7)::bigint
+           AND e.order_id=NEW.order_id AND e.attempt_id=NEW.attempt_id)) THEN
+    RAISE EXCEPTION 'BL-02: unauthorized requery audit';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER store_bl02_requery_audit_guard_trg BEFORE INSERT
+ON public.store_orderauditevent FOR EACH ROW
+EXECUTE FUNCTION public.store_bl02_requery_audit_guard();
+"""
+
+
 RESTRICTED = """
 CREATE OR REPLACE FUNCTION public.store_bl02_release_hold(p_hold bigint, p_reason text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
@@ -313,6 +335,7 @@ BEGIN
   SELECT id INTO v_id FROM public.store_orderauditevent
     WHERE order_id=v_order AND attempt_id=v_attempt
       AND action='late_event_requery' AND correlation_id=p_identity_key
+      AND actor_ref='event:' || p_event::text
       AND reason=p_digest AND occurred_at>=v_event.received_at
     ORDER BY id LIMIT 1;
   IF v_id IS NULL THEN
@@ -322,7 +345,8 @@ BEGIN
     INSERT INTO public.store_orderauditevent
       (order_id,attempt_id,operation_id,subject,actor,actor_ref,action,
        from_state,to_state,reason,correlation_id,occurred_at)
-    VALUES (v_order,v_attempt,gen_random_uuid(),'attempt','system','finance_test',
+    VALUES (v_order,v_attempt,gen_random_uuid(),'attempt','system',
+            'event:' || p_event::text,
             'late_event_requery','applied','corroboration_ready',p_digest,
             p_identity_key,now()) RETURNING id INTO v_id;
   END IF;
@@ -358,6 +382,7 @@ BEGIN
          SELECT 1 FROM public.store_orderauditevent a
          WHERE a.id=p_requery AND a.order_id=v_order AND a.attempt_id=v_attempt
            AND a.action='late_event_requery' AND a.correlation_id=p_identity_key
+           AND a.actor_ref='event:' || p_event::text
            AND a.occurred_at>=v_event.received_at);
   END IF;
   IF v_check.state <> 'applied' OR v_event.state <> 'pending_reconciliation'
@@ -387,6 +412,7 @@ BEGIN
        SELECT 1 FROM public.store_orderauditevent a
        WHERE a.id=p_requery AND a.order_id=v_order AND a.attempt_id=v_attempt
          AND a.action='late_event_requery' AND a.correlation_id=p_identity_key
+         AND a.actor_ref='event:' || p_event::text
          AND a.occurred_at>=v_event.received_at
          AND a.reason ~ '^[0-9a-f]{64}$')
      OR EXISTS (
@@ -504,11 +530,13 @@ def install(apps, schema_editor):
         cursor.execute('GRANT SELECT ON public.store_orderauditevent TO mp_b03d_owner')
         cursor.execute(CASE_GUARD)
         cursor.execute(OBSERVATION_GUARD)
+        cursor.execute(REQUERY_AUDIT_GUARD)
         cursor.execute(RESTRICTED)
         cursor.execute(OPERATIONS)
         for signature in (
             'public.store_bl02_case_guard()',
             'public.store_bl02_observation_guard()',
+            'public.store_bl02_requery_audit_guard()',
             'public.store_bl02_release_hold(bigint,text)',
             'public.store_bl02_resolve_conflict(bigint,bigint,uuid)',
             'public.store_bl02_record_incident(bigint,bigint,bigint,uuid,text)',
@@ -520,7 +548,8 @@ def install(apps, schema_editor):
             cursor.execute(f'ALTER FUNCTION {signature} OWNER TO mp_b03d_owner')
             cursor.execute(f'REVOKE ALL ON FUNCTION {signature} FROM PUBLIC')
             if signature not in ('public.store_bl02_case_guard()',
-                                 'public.store_bl02_observation_guard()'):
+                                 'public.store_bl02_observation_guard()',
+                                 'public.store_bl02_requery_audit_guard()'):
                 cursor.execute(f'GRANT EXECUTE ON FUNCTION {signature} TO mp_b03d_executor_test')
         confirm = _function(cursor, 'public.store_b03d_confirm(bigint)')
         confirm = _replace_once(confirm, previous.FINANCIAL_CONFLICT_GUARD,
@@ -574,12 +603,17 @@ def uninstall(apps, schema_editor):
             'public.store_bl02_release_hold(bigint,text)',
             'public.store_bl02_case_guard()',
             'public.store_bl02_observation_guard()',
+            'public.store_bl02_requery_audit_guard()',
         ):
             if signature == 'public.store_bl02_case_guard()':
                 cursor.execute('DROP TRIGGER store_bl02_case_guard_trg ON public.store_financialinvestigation')
             if signature == 'public.store_bl02_observation_guard()':
                 cursor.execute('DROP TRIGGER IF EXISTS store_bl02_observation_guard_trg ON '
                                'public.store_financialinvestigationobservation')
+                cursor.execute(f'DROP FUNCTION IF EXISTS {signature}')
+            elif signature == 'public.store_bl02_requery_audit_guard()':
+                cursor.execute('DROP TRIGGER IF EXISTS store_bl02_requery_audit_guard_trg '
+                               'ON public.store_orderauditevent')
                 cursor.execute(f'DROP FUNCTION IF EXISTS {signature}')
             else:
                 cursor.execute(f'DROP FUNCTION IF EXISTS {signature}')

@@ -78,6 +78,8 @@ class StripeTestSession:
     amount_tax: int
     amount_shipping: int
     customer_email: str | None
+    payment_intent_presence: str = 'unknown'
+    operation_id: str = ''
 
     @property
     def session_id(self):
@@ -181,13 +183,19 @@ class StripeTestProvider:
             if (parsed.scheme != 'https' or parsed.hostname != 'checkout.stripe.com'
                     or _value(raw, 'payment_status') != 'unpaid'):
                 raise StripeProviderDataError('provider_checkout_url')
+        intent_present = ('payment_intent' in raw if isinstance(raw, Mapping)
+                          else hasattr(raw, 'payment_intent'))
+        intent_raw = _value(raw, 'payment_intent')
+        intent_presence = ('unknown' if not intent_present else
+                           'absent' if intent_raw is None else
+                           'present' if _id(intent_raw).startswith('pi_') else 'unknown')
         session = StripeTestSession(
             id=session_id, url=url, status=status,
             expires_at=_time(raw, 'expires_at'), account_id=self.account_id,
             environment='test', created=_time(raw, 'created'),
             payment_status=_text(raw, 'payment_status'),
             mode=_text(raw, 'mode'),
-            payment_intent_id=_id(_value(raw, 'payment_intent')),
+            payment_intent_id=_id(intent_raw),
             amount_total=_integer(raw, 'amount_total', positive=True),
             currency=_text(raw, 'currency').upper(),
             client_reference_id=_text(raw, 'client_reference_id'),
@@ -195,6 +203,8 @@ class StripeTestProvider:
             amount_tax=_integer(details, 'amount_tax'),
             amount_shipping=_integer(details, 'amount_shipping'),
             customer_email=_value(_value(raw, 'customer_details'), 'email'),
+            payment_intent_presence=intent_presence,
+            operation_id=_value(_value(raw, 'metadata'), 'operation_id') or '',
         )
         if (session.expires_at <= session.created or session.mode != 'payment'
                 or session.currency != 'MXN'
@@ -285,6 +295,9 @@ class StripeTestProvider:
         if not isinstance(charge_id, str) or not charge_id.startswith('ch_'):
             raise StripeProviderDataError('provider_charge_identity')
         raw = self._call(self._client.v1.charges.retrieve, charge_id)
+        return self._normalize_charge(raw, charge_id)
+
+    def _normalize_charge(self, raw, charge_id):
         _test_object(raw)
         if _text(raw, 'id') != charge_id:
             raise StripeProviderDataError('provider_charge_identity')
@@ -301,6 +314,25 @@ class StripeTestProvider:
             captured, _integer(raw, 'amount', positive=True),
             _integer(raw, 'amount_captured'), _text(raw, 'currency').upper(),
             _integer(raw, 'amount_refunded'), disputed)
+
+    def get_charges_for_intent(self, intent_id):
+        self._account()
+        if not isinstance(intent_id, str) or not intent_id.startswith('pi_'):
+            raise StripeProviderDataError('provider_intent_identity')
+        result = self._call(self._client.v1.charges.list,
+                            params={'payment_intent': intent_id, 'limit': 100})
+        if not hasattr(result, 'auto_paging_iter'):
+            raise ProviderEvidenceIncomplete('stripe_charges_incomplete')
+        charges = []
+        try:
+            for raw in result.auto_paging_iter():
+                charge_id = _text(raw, 'id')
+                charges.append(self._normalize_charge(raw, charge_id))
+                if len(charges) > 1000:
+                    raise ProviderEvidenceIncomplete('stripe_charges_incomplete')
+        except stripe.StripeError as exc:
+            raise ProviderUnavailable('stripe_charges_unavailable') from exc
+        return tuple(charges)
 
     def get_all_lines(self, session_id):
         self._account()

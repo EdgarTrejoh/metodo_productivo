@@ -106,6 +106,30 @@ class StripeTestProviderTests(SimpleTestCase):
         retrieved = self.provider.get_session('cs_test_synthetic')
         self.assertEqual(retrieved.session_id, 'cs_test_synthetic')
 
+    def test_explicitly_absent_intent_differs_from_omitted_field(self):
+        raw = session(self.operation_id)
+        raw['status'] = 'expired'
+        raw['url'] = ''
+        self.client.v1.checkout.sessions.retrieve.return_value = raw
+        result = self.provider.get_session('cs_test_synthetic')
+        self.assertEqual((result.payment_intent_presence, result.operation_id),
+                         ('absent', str(self.operation_id)))
+        del raw['payment_intent']
+        self.assertEqual(self.provider.get_session(
+            'cs_test_synthetic').payment_intent_presence, 'unknown')
+
+    def test_canceled_intent_charge_scan_is_complete_and_sanitized(self):
+        self.client.v1.charges.list.return_value = Page([dict(id='ch_test',
+            livemode=False, payment_intent='pi_test', captured=False, amount=49900,
+            amount_captured=0, amount_refunded=0, disputed=False, currency='mxn')])
+        charges = self.provider.get_charges_for_intent('pi_test')
+        self.assertEqual(len(charges), 1)
+        self.assertEqual((charges[0].payment_intent_id, charges[0].amount_captured),
+                         ('pi_test', 0))
+        self.client.v1.charges.list.return_value = []
+        with self.assertRaises(ProviderEvidenceIncomplete):
+            self.provider.get_charges_for_intent('pi_test')
+
     def test_financial_objects_and_paginated_lines(self):
         self.client.v1.payment_intents.retrieve.return_value = dict(id='pi_test',
             livemode=False, created=1790000000, status='succeeded',
