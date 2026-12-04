@@ -1,5 +1,11 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## BL-02D.2 — Gate previo detenido por espacio (4 de diciembre de 2026)
+
+**NO CONFORME; regresión integral no ejecutada.** C: dispone de 25.77 GB libres en la comprobación previa, por debajo del mínimo autorizado de 26 GB (preferencia: 30 GB). No se realizaron limpieza, pruebas PostgreSQL, pruebas JavaScript ni comprobaciones posteriores. Se conserva íntegra la evidencia focal de BL-02D.1.
+
+El laboratorio está en `b38c23ba07b0f1f63fc91a7f0a5f5de94a3c8142`; la diferencia respecto del SHA funcional `a92d4e1adbe1af2ece3ba59421c60a387a76d58c` comprende sólo este backlog y el anexo B-03D. El árbol no tiene cambios funcionales sin commit y conserva `BL01B_REVISION.diff` sin versionar. La rama integrada sigue en `65961aa2ea324baf73e803e0dbfb8002ecdca5bc`. La imagen `mpbl01b1lab-maintenance:latest` existe; la base PostgreSQL del laboratorio figura `healthy`, el conciliador integrado y Stripe CLI están detenidos, y los contenedores del entorno original están detenidos. La migración 0024, la ausencia de evidencia operativa y los permisos efectivos **no se revalidaron en esta intervención** por haberse detenido el gate antes de iniciar la ejecución. BL-02D.2 permanece pendiente de una autorización para reanudar el gate cuando el espacio cumpla el mínimo.
+
 ## BL-02D.1 — RI-B09 y RI-C05 (4 de diciembre de 2026)
 
 **SHA funcional probado:** `a92d4e1adbe1af2ece3ba59421c60a387a76d58c` (mismo contenido funcional que las corridas previas al commit). La revisión independiente de BL-02C acreditó 47,572 bytes, 849 líneas, diez archivos, SHA-256 coincidente y 3/3 pruebas JavaScript independientes en Node 22.16.0. OBS-15 y OBS-25 siguen en laboratorio, pendientes de revisión, activación y aceptación.
