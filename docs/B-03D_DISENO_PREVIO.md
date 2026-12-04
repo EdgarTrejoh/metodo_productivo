@@ -1,5 +1,11 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02C — Proyección pública sin autoridad financiera (4 de diciembre de 2026)
+
+La página pública y su endpoint de estado consumen únicamente Order, FinancialVerification, FinancialInvestigation, CheckoutClosureEvidence, PaymentProviderEvent y DeliveryEntitlement persistidos. No llaman al proveedor ni ejecutan conciliación. Un derecho concedido confirma el resultado de compra sin afirmar que SMTP ya entregó el aviso; un pago observado sin derecho queda retenido. La incidencia financiera y el cierre impago se distinguen de la espera. Los parámetros históricos `estado` no intervienen en la proyección. Para CheckoutRequest ya existentes, el servicio mantiene la huella idempotente y las URLs previas; las sesiones nuevas usan una referencia pública neutral validada contra la sesión del comprador.
+
+La respuesta particular se marca `private, no-store` y `Vary: Cookie`; un UUID aislado no autoriza consulta. El sondeo de sólo lectura termina a los 60 segundos o ante un resultado terminal. La nueva compra se muestra sólo si la intención actual corresponde a la orden y supera la misma guarda usada por el POST de reinicio. No se modificaron B-03D, migraciones ni permisos. RI-B09 permanece reservado para BL-02D y la activación del laboratorio no está autorizada.
+
 ## Anexo BL-02B.2 RI-B06 a RI-B08 — Consistencia transversal (4 de diciembre de 2026)
 
 La política compartida de incidencias posteriores al cierre enumera pago acreditado, pago parcial y contradicción. Mientras una incidencia permanezca abierta, `restart_checkout()`, `create_order()` y `start_checkout()` impiden continuar la misma línea de intención. La correlación depende de la auditoría exacta de la orden predecesora; no bloquea una compra nueva deliberadamente independiente. La reconsulta financiera sin webhook local puede crear la incidencia y activar el mismo bloqueo. Los reinicios sucesivos anteriores a crear la orden nueva conservan la referencia predecesora.

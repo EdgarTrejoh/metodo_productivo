@@ -1,5 +1,28 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## BL-02C — Resultado público del pedido (4 de diciembre de 2026)
+
+**SHA funcional probado:** `ab3bf5a`.
+
+**OBS-15 implementada en laboratorio, pendiente de revisión independiente, activación y aceptación funcional.** La URL de retorno para sesiones nuevas es neutral: `/tienda/resultado/?pedido=<referencia pública>`, idéntica para éxito y cancelación. `estado=pendiente` y `estado=cancelado` de URLs históricas se ignoran como autoridad y las CheckoutRequest históricas conservan sus URLs y huellas de parámetros. El identificador público sólo selecciona entre órdenes permitidas por la sesión; `last_checkout_order` sigue funcionando para la última compra histórica. Una lista acotada de referencias de la misma sesión preserva la navegación entre compras sucesivas y pestañas. El endpoint `GET /tienda/resultado/estado/?pedido=...` devuelve sólo estado público, título, mensaje, terminalidad y elegibilidad de nueva compra; no consulta Stripe, no concilia, no envía correo y no modifica registros. Página y JSON usan caché privada sin almacenamiento y varían por cookie.
+
+| Proyección pública | Hechos locales requeridos | Mensaje y continuidad |
+|---|---|---|
+| Confirmada | Orden `paid` y derecho concedido | Pago confirmado y acceso concedido; no afirmar envío de correo. Terminal. |
+| Pago observado, entrega retenida | Verificación con `paid_at`, sin derecho | Entrega en revisión; no repetir pago. Actualización acotada. |
+| Cerrada sin pago | Orden `closed_unpaid`, sin incidencia bloqueante | Operación terminada sin pago; compra nueva sólo si la guarda de reinicio lo permite. Terminal. |
+| Incidencia | Investigación abierta, reserva, contradicción o revisión interna relevante | Revisión sin detalles financieros; no repetir pago. Terminal para polling. |
+| Pendiente o incierta | Orden abierta sin acreditación ni incidencia clasificada | Espera sin afirmar cobro o impago; actualización acotada. |
+| No autorizada | Referencia ausente o ajena a la sesión | Respuesta genérica 404 sin datos de la operación. |
+
+La página consulta cada tres segundos hasta 20 veces (60 segundos), detiene el sondeo en un estado terminal, conserva un enlace de consulta manual sin JavaScript y trata el error temporal como indisponibilidad de actualización, nunca como fallo de pago. La visibilidad de «Iniciar una compra nueva» reutiliza exactamente la elegibilidad de `restart_checkout()` y exige que la intención actual de la sesión corresponda a la orden mostrada. La recuperación de compras sigue accesible. La validación visual en navegador del laboratorio permanece pendiente; no se levantó infraestructura adicional.
+
+**Verificación focal PostgreSQL:** 23/23 pruebas aprobadas, sin omisiones y salida 0; `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL02C_FINAL_FOCAL_2026-12-04.txt`, SHA-256 `B9C1B39EF8AC5E351494715B393B7DE74556DDEFEB2C1D3DB284326C9248BFAB`. Incluye dos compras públicas sucesivas con proveedor simulado, CheckoutRequest histórica, autorización por sesión, transición a pago y concesión, retención, cierre, incidencia posterior, consulta sin escrituras ni llamadas Stripe y recuperación visible. Se conservan las corridas de preparación fallidas (fixture histórica `CALLING` y directorio de archivo sintético duplicado); ambas causas se corrigieron en las pruebas sin ampliar el contrato funcional. No se ejecutó la regresión integral.
+
+La corrida final tras ajustar la visibilidad para productos despublicados acreditó nuevamente 23/23, salida 0, en `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL02C_FINAL_V2_2026-12-04.txt` (SHA-256 `936F723F822207EC41AA4420218588F72E21A32D739000B05C3A6D62EF3FD64D`). `makemigrations --check --dry-run` indicó `No changes detected`. La primera comprobación de visibilidad falló por no configurar el modo local TEST en dos fixtures; se corrigieron esas fixtures y se conservaron sus resultados fallidos.
+
+**RI-B09 — control obligatorio de BL-02D, no implementado:** comprobar si una incidencia financiera descubierta en una orden antecesora bloquea nuevas operaciones de la misma línea comercial después de varios cierres y reinicios. BL-02C no modifica la semántica de ancestros ni las guardas financieras.
+
 ## BL-02B.2 — Ajuste transversal RI-B06 a RI-B08 (4 de diciembre de 2026)
 
 **SHA funcional probado:** `25c0867`.
