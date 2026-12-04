@@ -566,6 +566,15 @@ class FinancialConfirmationTests(TransactionTestCase):
                     (self.order.pk,self.attempt_id,str(uuid.uuid4()),'attempt','system',
                      f'event:{event.pk}','late_event_requery','pending','ready',
                      '0'*64,str(uuid.uuid4())))
+        anonymous = self.role_connection('mp_b03d_test_public')
+        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+            with anonymous.cursor() as cursor:
+                cursor.execute('INSERT INTO public.store_orderauditevent '
+                    '(order_id,attempt_id,operation_id,subject,actor,actor_ref,action,'
+                    'from_state,to_state,reason,occurred_at) VALUES '
+                    '(%s,%s,%s::uuid,%s,%s,%s,%s,%s,%s,%s,now())',
+                    (self.order.pk,self.attempt_id,str(uuid.uuid4()),'attempt','system',
+                     f'event:{event.pk}','late_event_requery','pending','ready','0'*64))
         with web.cursor() as cursor:
             cursor.execute('INSERT INTO public.store_orderauditevent '
                 '(order_id,attempt_id,operation_id,subject,actor,actor_ref,action,'
