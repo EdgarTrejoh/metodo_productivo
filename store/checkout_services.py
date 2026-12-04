@@ -15,9 +15,9 @@ from django.utils import timezone
 from store.checkout_provider import ProviderUncertain, SimulatedCheckoutProvider
 from store.financial_provider import ProviderUnavailable
 from store.file_versions import assert_order_checkout_ready
-from store.models import (CheckoutRequest, FinancialInvestigation,
-    FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
+from store.models import (CheckoutRequest, FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
     PaymentProviderEvent)
+from store.financial_policy import has_blocking_late_payment
 from store.order_services import (InvalidOrderOperation, OrderConflict,
     _write_authorized_state, _audit_on_sqlite, prepare_payment_attempt)
 
@@ -63,8 +63,7 @@ def _assert_predecessor_safe(order_id):
     if (predecessor.state != Order.State.CLOSED_UNPAID
             or FinancialVerification.objects.filter(order=predecessor,
                 paid_at__isnull=False).exists()
-            or FinancialInvestigation.objects.filter(order=predecessor,
-                kind='incident', reason_code='paid_after_unpaid_closure').exists()
+            or has_blocking_late_payment(predecessor)
             or PaymentProviderEvent.objects.filter(order=predecessor).filter(
                 Q(claimed_payment_status='paid') |
                 Q(event_type__in=('checkout.session.completed',
@@ -150,6 +149,9 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
         if (session is None or session.session_id != bound_session_id
                 or session.status != 'open' or session.expires_at <= timezone.now()):
             raise CheckoutPending('La sesión vinculada requiere conciliación.')
+        with transaction.atomic():
+            Order.objects.select_for_update().get(pk=order_id)
+            _assert_predecessor_safe(order_id)
         return CheckoutResult(attempt.pk, session.session_id, session.url)
     if session is None:
         if not created:
@@ -175,34 +177,41 @@ def start_checkout(*, order_id, operation_id, request_idempotency_key,
     if (session.account_id != provider.account_id or session.environment != order.environment
             or session.status != 'open' or session.expires_at <= timezone.now()):
         raise CheckoutPending('La sesión requiere conciliación antes de continuar.')
+    predecessor_blocked = False
     with transaction.atomic():
         locked_order = Order.objects.select_for_update().get(pk=order_id)
-        _assert_predecessor_safe(order_id)
         locked_attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
         request = CheckoutRequest.objects.select_for_update().get(pk=request.pk)
         if FinancialVerification.objects.filter(order_id=order_id, paid_at__isnull=False).exists():
             raise CheckoutPending('Esta intención registra un pago en revisión; no se iniciará otro cobro.')
         if locked_order.state not in (Order.State.CREATED, Order.State.AWAITING_PAYMENT):
             raise InvalidOrderOperation('La orden cambió durante Checkout.')
+        try:
+            _assert_predecessor_safe(order_id)
+        except CheckoutPending:
+            # La Session externa ya existe: vincularla antes de retener su URL.
+            predecessor_blocked = True
         if request.state == CheckoutRequest.State.BOUND:
             if request.session_id != session.session_id:
                 raise OrderConflict('La operación apunta a otra sesión.')
-            return CheckoutResult(attempt.pk, session.session_id, session.url)
-        request.state = CheckoutRequest.State.BOUND
-        request.session_id = session.session_id
-        request.session_expires_at = session.expires_at
-        request.save(update_fields=['state', 'session_id', 'session_expires_at', 'updated_at'])
-        if locked_attempt.state != PaymentAttempt.State.PREPARED:
-            raise InvalidOrderOperation('El intento cambió durante Checkout.')
-        _write_authorized_state(PaymentAttempt.objects.filter(pk=attempt.pk),
-            state=PaymentAttempt.State.SESSION_OPEN, checkout_session_id=session.session_id,
-            bound_at=timezone.now(), updated_at=timezone.now())
-        _audit_on_sqlite(locked_order, subject='attempt', action='session_open',
-            attempt=locked_attempt, from_state='prepared', to_state='session_open',
-            correlation_id=operation_id)
-        if locked_order.state == Order.State.CREATED:
-            _write_authorized_state(Order.objects.filter(pk=order_id),
-                state=Order.State.AWAITING_PAYMENT, updated_at=timezone.now())
-            _audit_on_sqlite(locked_order, subject='order', action='awaiting_payment',
-                from_state='created', to_state='awaiting_payment', correlation_id=operation_id)
+        else:
+            request.state = CheckoutRequest.State.BOUND
+            request.session_id = session.session_id
+            request.session_expires_at = session.expires_at
+            request.save(update_fields=['state', 'session_id', 'session_expires_at', 'updated_at'])
+            if locked_attempt.state != PaymentAttempt.State.PREPARED:
+                raise InvalidOrderOperation('El intento cambió durante Checkout.')
+            _write_authorized_state(PaymentAttempt.objects.filter(pk=attempt.pk),
+                state=PaymentAttempt.State.SESSION_OPEN, checkout_session_id=session.session_id,
+                bound_at=timezone.now(), updated_at=timezone.now())
+            _audit_on_sqlite(locked_order, subject='attempt', action='session_open',
+                attempt=locked_attempt, from_state='prepared', to_state='session_open',
+                correlation_id=operation_id)
+            if locked_order.state == Order.State.CREATED:
+                _write_authorized_state(Order.objects.filter(pk=order_id),
+                    state=Order.State.AWAITING_PAYMENT, updated_at=timezone.now())
+                _audit_on_sqlite(locked_order, subject='order', action='awaiting_payment',
+                    from_state='created', to_state='awaiting_payment', correlation_id=operation_id)
+    if predecessor_blocked:
+        raise CheckoutPending('La intención anterior requiere revisión financiera.')
     return CheckoutResult(attempt.pk, session.session_id, session.url)

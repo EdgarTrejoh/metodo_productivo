@@ -9,9 +9,9 @@ from django.db.models import Max, Q, QuerySet
 from django.utils import timezone
 
 from content.models import PublicationStatus
-from store.models import (DigitalProduct, FinancialInvestigation,
-    FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
+from store.models import (DigitalProduct, FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
     PaymentProviderEvent, ProductFileVersion)
+from store.financial_policy import has_blocking_late_payment
 from store.file_versions import verify_file_version, FileVersionError
 
 
@@ -92,8 +92,7 @@ def create_order(*, product_id, creation_key, environment,
                 if predecessor.state != Order.State.CLOSED_UNPAID or (
                     FinancialVerification.objects.filter(order=predecessor,
                         paid_at__isnull=False).exists()
-                    or FinancialInvestigation.objects.filter(order=predecessor,
-                        kind='incident', reason_code='paid_after_unpaid_closure').exists()
+                    or has_blocking_late_payment(predecessor)
                     or PaymentProviderEvent.objects.filter(order=predecessor).filter(
                         Q(claimed_payment_status='paid') |
                         Q(event_type__in=('checkout.session.completed',

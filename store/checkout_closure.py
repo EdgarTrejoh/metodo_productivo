@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from django.utils import timezone
 
 from store.financial_provider import ProviderEvidenceIncomplete, ProviderUnavailable
+from store.financial_policy import (LATE_PAYMENT_CONFIRMED,
+    LATE_PAYMENT_CONTRADICTORY, LATE_PAYMENT_PARTIAL)
 from store.financial_services import FinancialConflict, _provider_facts
 from store.models import CheckoutRequest, Order, PaymentAttempt, PaymentProviderEvent
 
@@ -177,11 +179,11 @@ def investigate_late_test_payment(*, event_id=None, order_id=None, provider,
     if (session.status != 'complete' or session.payment_status != 'paid'
             or intent.status != 'succeeded'):
         return ClosureResult('review', issue or 'payment_not_observed')
-    reason = ('paid_after_unpaid_closure' if not issue and success_event is not None
-              else 'partial_payment_after_unpaid_closure' if issue in (
+    reason = (LATE_PAYMENT_CONFIRMED if not issue and success_event is not None
+              else LATE_PAYMENT_PARTIAL if issue in (
                   'charge_unavailable', 'charge_incomplete',
                   'capture_evidence_incomplete', 'missing_success_event')
-              else 'contradictory_payment_after_unpaid_closure')
+              else LATE_PAYMENT_CONTRADICTORY)
     digest = hashlib.sha256('|'.join((
         session.id, intent.id, success_event.id if success_event else '',
         str(order.amount_minor),

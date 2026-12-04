@@ -17,6 +17,7 @@ from store.checkout_closure import (close_unpaid_test_order,
                                     investigate_late_test_payment)
 from store.financial_services import reconcile_test_payment
 from store.financial_investigations import process_investigation
+from store.financial_policy import BLOCKING_LATE_PAYMENT_REASONS
 from store.models import (CheckoutRequest, DeliveryEntitlement, FinancialInvestigation,
                           Order, PaymentProviderEvent)
 from store.stripe_test_provider import StripeTestProvider
@@ -112,6 +113,24 @@ class Command(BaseCommand):
                 pending += 1
         if candidates:
             self.stdout.write(f'test_reconciliation_applied={applied} pending={pending}')
+        paid_events = PaymentProviderEvent.objects.filter(
+            environment='test', state=PaymentProviderEvent.State.PENDING,
+            event_type__in=('checkout.session.completed',
+                            'checkout.session.async_payment_succeeded'),
+            order__state=Order.State.PAID).filter(
+            Q(retry_count=0) | Q(last_attempt_at__lt=cutoff)
+            ).order_by('retry_count', 'last_attempt_at', 'pk')[:20]
+        for event_id, order_id in paid_events.values_list('pk', 'order_id'):
+            try:
+                reconcile_test_payment(order_id=order_id, provider=provider,
+                    finance_connection=finance, provider_event_id=event_id)
+            except Exception as exc:
+                self.stderr.write('test_paid_late_event_error=' + type(exc).__name__)
+                finance.rollback()
+            finally:
+                PaymentProviderEvent.objects.filter(
+                    pk=event_id, state=PaymentProviderEvent.State.PENDING).update(
+                    last_attempt_at=timezone.now(), retry_count=F('retry_count') + 1)
         late_events = PaymentProviderEvent.objects.filter(
             environment='test', state__in=(PaymentProviderEvent.State.PENDING,
                                            PaymentProviderEvent.State.CONTRADICTION),
@@ -121,7 +140,7 @@ class Command(BaseCommand):
             Q(retry_count=0) | Q(last_attempt_at__lt=timezone.now()-timedelta(minutes=1))
             ).exclude(
             investigations__kind='incident',
-            investigations__reason_code='paid_after_unpaid_closure').order_by(
+            investigations__reason_code__in=BLOCKING_LATE_PAYMENT_REASONS).order_by(
                 'retry_count', 'last_attempt_at', 'pk')[:20]
         for event_id in late_events.values_list('pk', flat=True):
             try:

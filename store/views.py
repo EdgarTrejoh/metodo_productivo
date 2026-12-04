@@ -13,12 +13,13 @@ from store.checkout_services import CheckoutPending, start_checkout
 from store.delivery_services import (AccessDenied, begin_download, completed_count,
     recover_email, resolve_access, stream_private_version)
 from store.file_versions import FileVersionError
+from store.financial_policy import has_blocking_late_payment
 from store.order_services import InvalidOrderOperation, OrderConflict, create_order
 from store.stripe_test_provider import StripeProviderDataError, StripeTestProvider
 from store.webhook_evidence import WebhookEndpointConfig, receive_webhook_http
 
 from .models import (CheckoutRequest, DeliveryEntitlement, DigitalProduct,
-                     FinancialInvestigation, FinancialVerification, Order,
+                     FinancialVerification, Order,
                      PaymentAttempt, PaymentProviderEvent)
 
 
@@ -110,9 +111,7 @@ def restart_checkout(request, slug):
                     state__in=PaymentAttempt.ACTIVE_STATES).exists()
                 and not CheckoutRequest.objects.filter(attempt__order=order,
                     state=CheckoutRequest.State.UNCERTAIN).exists()
-                and not FinancialInvestigation.objects.filter(order=order,
-                    kind=FinancialInvestigation.Kind.INCIDENT,
-                    reason_code='paid_after_unpaid_closure').exists()
+                and not has_blocking_late_payment(order)
                 and not PaymentProviderEvent.objects.filter(order=order).filter(
                     Q(claimed_payment_status='paid') |
                     Q(event_type__in=('checkout.session.completed',
