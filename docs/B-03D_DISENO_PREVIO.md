@@ -1,5 +1,9 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02D.2 — Acreditación de pruebas sin cambio de contrato (4 de diciembre de 2026)
+
+La segunda regresión integral del laboratorio sobre `2b6e5db6fa420afb1fadda0b2c49a8ccb170f666` aprobó 403/403 pruebas PostgreSQL, sin fallos, errores ni omisiones, salida 0. Se corrigieron sólo fixtures y pruebas: URL neutral de Checkout en el transporte simulado; identidad ausente e inválida en órdenes separadas y consulta pública por `pedido`; aserciones de esquema 0023 durante reversión y restauración física de 0024 en `finally`. La primera salida fallida permanece preservada; rutas y huellas constan en el backlog. `check`, `makemigrations --check --dry-run`, `git diff --check` y 3/3 pruebas JavaScript fueron conformes. Este resultado acredita el candidato en aislamiento, sin migración ni activación del entorno integrado; las menciones históricas posteriores a esta sección que indican regresión pendiente describen el estado anterior a esta segunda corrida.
+
 ## Anexo BL-02D.1 — Cadena comercial y coherencia pública (4 de diciembre de 2026)
 
 La línea de reinicios se acredita por `OrderAuditEvent.checkout_restarted_from_closed`: cada orden sucesora apunta al `public_id` de su precedente. Creación de orden, inicio y recuperación de Checkout comprueban todos los antecesores cerrados, con bloqueos PostgreSQL durante las transiciones y sin mantenerlos durante la consulta externa. Se exige producto y entorno exactos; ciclos y referencias ambiguas se rechazan. La regla compartida considera pagos observados, verificaciones en revisión, intentos activos, solicitudes inciertas, reservas, incidencias, evidencia negativa en revisión y eventos incompatibles. Una orden cerrada sólo puede originar una sucesora; la misma clave idempotente recupera la orden existente. Las compras independientes no comparten esa cadena.
