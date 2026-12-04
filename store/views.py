@@ -45,6 +45,9 @@ def detail(request, slug):
         if not isinstance(intent, dict) or intent.get('product_id') != product.pk:
             intent = {'creation_key': str(uuid.uuid4()), 'operation_id': str(uuid.uuid4()),
                       'request_key': str(uuid.uuid4()), 'product_id': product.pk}
+            predecessor = request.session.pop(f'checkout_predecessor_{product.pk}', None)
+            if predecessor is not None:
+                intent['predecessor_order_id'] = predecessor
             request.session[session_key] = intent
     return render(request, 'store/detail.html', {
         'product': product,
@@ -67,7 +70,9 @@ def checkout(request, slug):
         return render(request, 'store/checkout_error.html',
                       {'message': 'La intención de compra no corresponde a esta sesión y producto.'}, status=409)
     try:
-        order = create_order(product_id=product.pk, creation_key=uuid.UUID(intention['creation_key']), environment='test')
+        order = create_order(product_id=product.pk,
+            creation_key=uuid.UUID(intention['creation_key']), environment='test',
+            predecessor_order_id=intention.get('predecessor_order_id'))
         request.session['last_checkout_order'] = str(order.public_id)
         if order.state == Order.State.PAID:
             return redirect('store_result')
@@ -88,6 +93,7 @@ def restart_checkout(request, slug):
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
     session_key = f'checkout_intent_{product.pk}'
     intention = request.session.get(session_key)
+    predecessor_id = None
     if isinstance(intention, dict) and intention.get('creation_key'):
         with transaction.atomic():
             order = Order.objects.select_for_update().filter(
@@ -116,7 +122,11 @@ def restart_checkout(request, slug):
                 return render(request, 'store/checkout_error.html',
                     {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},
                     status=409)
+            if safely_closed:
+                predecessor_id = order.pk
     request.session.pop(session_key, None)
+    if predecessor_id is not None:
+        request.session[f'checkout_predecessor_{product.pk}'] = predecessor_id
     return redirect('store_detail', slug=slug)
 
 

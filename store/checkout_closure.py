@@ -3,6 +3,7 @@
 import hashlib
 import uuid
 from dataclasses import dataclass
+from django.utils import timezone
 
 from store.financial_provider import ProviderEvidenceIncomplete, ProviderUnavailable
 from store.financial_services import FinancialConflict, _provider_facts
@@ -27,6 +28,7 @@ def close_unpaid_test_order(*, order_id, provider, finance_connection):
     request = CheckoutRequest.objects.get(attempt=attempt, state=CheckoutRequest.State.BOUND)
     if not request.session_id or request.session_id != attempt.checkout_session_id:
         return ClosureResult('review', 'session_binding_mismatch')
+    checked_at = timezone.now()
     try:
         session = provider.get_session(request.session_id)
         if session is None:
@@ -72,16 +74,18 @@ def close_unpaid_test_order(*, order_id, provider, finance_connection):
             order.currency, order.stripe_price_id_snapshot,
             order.stripe_product_id_snapshot, 1, reason,
             'review' if review else 'observed')
+        observation_window = int(checked_at.timestamp()) // 300
         source_key = uuid.uuid5(uuid.NAMESPACE_URL,
-            'bl02b-observation|' + '|'.join(str(value) for value in facts))
+            'bl02b-observation|' + '|'.join(str(value) for value in facts)
+            + f'|window:{observation_window}')
         try:
             with finance_connection.transaction():
                 with finance_connection.cursor() as cursor:
                     cursor.execute('SELECT public.store_bl02b_record('
                         '%s::uuid,%s::bigint,%s::bigint,%s::bigint,'
                         '%s,%s,%s,%s,%s,%s,%s,%s,%s::bigint,%s::bigint,%s::bigint,'
-                        '%s,%s::boolean,%s::integer,%s,%s::bigint,%s,%s,%s,%s::integer,%s,%s)',
-                        (str(source_key), *facts))
+                        '%s,%s::boolean,%s::integer,%s,%s::bigint,%s,%s,%s,%s::integer,%s,%s,%s::timestamptz)',
+                        (str(source_key), *facts, checked_at))
                     evidence_id = cursor.fetchone()[0]
                     if close:
                         cursor.execute('SELECT public.store_bl02b_close(%s::bigint)',
@@ -143,14 +147,25 @@ def close_unpaid_test_order(*, order_id, provider, finance_connection):
                    intent=intent, charges=charges, scanned=True, close=True)
 
 
-def investigate_late_test_payment(*, event_id, provider, finance_connection):
+def investigate_late_test_payment(*, event_id=None, order_id=None, provider,
+                                  finance_connection):
     """Record a priority incident after authenticated requery; never grant or reopen."""
-    event = PaymentProviderEvent.objects.select_related('order', 'attempt').get(pk=event_id)
-    if (event.state not in (PaymentProviderEvent.State.PENDING,
-                            PaymentProviderEvent.State.CONTRADICTION) or not event.order_id
-            or not event.attempt_id or event.order.state != Order.State.CLOSED_UNPAID):
-        return ClosureResult('review', 'event_not_eligible')
-    order, attempt = event.order, event.attempt
+    if event_id is not None:
+        event = PaymentProviderEvent.objects.select_related('order', 'attempt').get(pk=event_id)
+        if (event.state not in (PaymentProviderEvent.State.PENDING,
+                                PaymentProviderEvent.State.CONTRADICTION) or not event.order_id
+                or not event.attempt_id or event.order.state != Order.State.CLOSED_UNPAID
+                or (order_id is not None and event.order_id != order_id)):
+            return ClosureResult('review', 'event_not_eligible')
+        order, attempt = event.order, event.attempt
+    else:
+        if order_id is None:
+            raise ValueError('order_id_required')
+        event = None
+        order = Order.objects.get(pk=order_id)
+        if order.state != Order.State.CLOSED_UNPAID:
+            return ClosureResult('review', 'order_not_closed')
+        attempt = PaymentAttempt.objects.get(order=order, state=PaymentAttempt.State.EXPIRED)
     request = CheckoutRequest.objects.get(attempt=attempt, state=CheckoutRequest.State.BOUND)
     try:
         session, intent, line, success_event, issue, charge = _provider_facts(
@@ -159,22 +174,33 @@ def investigate_late_test_payment(*, event_id, provider, finance_connection):
         return ClosureResult('pending', 'provider_unavailable')
     except (FinancialConflict, KeyError, ValueError, AttributeError):
         return ClosureResult('review', 'late_payment_evidence_inconsistent')
-    if issue or success_event is None:
-        return ClosureResult('review', issue or 'payment_not_accredited')
+    if (session.status != 'complete' or session.payment_status != 'paid'
+            or intent.status != 'succeeded'):
+        return ClosureResult('review', issue or 'payment_not_observed')
+    reason = ('paid_after_unpaid_closure' if not issue and success_event is not None
+              else 'partial_payment_after_unpaid_closure' if issue in (
+                  'charge_unavailable', 'charge_incomplete',
+                  'capture_evidence_incomplete', 'missing_success_event')
+              else 'contradictory_payment_after_unpaid_closure')
     digest = hashlib.sha256('|'.join((
-        session.id, intent.id, success_event.id, str(order.amount_minor),
+        session.id, intent.id, success_event.id if success_event else '',
+        str(order.amount_minor),
         order.currency, line.price_id, line.product_id, charge.id if charge else '',
+        reason, issue,
     )).encode()).hexdigest()
+    source_key = uuid.uuid5(uuid.NAMESPACE_URL,
+        f'bl02b-late|{order.pk}|{attempt.pk}|{event.pk if event else "requery"}|{digest}')
     try:
         with finance_connection.transaction():
             with finance_connection.cursor() as cursor:
                 cursor.execute('SELECT public.store_bl02b_late_payment('
-                    '%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s::bigint,%s,%s,%s,%s)',
-                    (order.pk, attempt.pk, event.pk, session.id, intent.id,
+                    '%s::uuid,%s::bigint,%s::bigint,%s::bigint,%s,%s,%s,%s,%s::bigint,%s,%s,%s,%s,%s)',
+                    (str(source_key), order.pk, attempt.pk, event.pk if event else None,
+                     session.id, intent.id,
                      attempt.provider_account_id, order.environment, order.amount_minor,
-                     order.currency, line.price_id, line.product_id, digest))
+                     order.currency, line.price_id, line.product_id, digest, reason))
                 case_id = cursor.fetchone()[0]
     except Exception:
         finance_connection.rollback()
         raise
-    return ClosureResult('review', 'paid_after_unpaid_closure', case_id)
+    return ClosureResult('review', reason, case_id)

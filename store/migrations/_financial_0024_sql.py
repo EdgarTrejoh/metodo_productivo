@@ -56,7 +56,7 @@ CREATE OR REPLACE FUNCTION public.store_bl02b_record(
   p_intent_amount bigint,p_received bigint,p_capturable bigint,p_intent_currency text,
   p_charge_scan boolean,p_charge_count integer,p_charge_digest text,
   p_amount bigint,p_currency text,p_price text,p_product text,p_quantity integer,
-  p_reason text,p_result text
+  p_reason text,p_result text,p_checked_at timestamptz
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE v_order public.store_order%ROWTYPE;
@@ -69,6 +69,7 @@ BEGIN
      OR p_environment<>'test' OR p_reason !~ '^[a-z0-9_]{0,80}$'
      OR p_presence NOT IN ('absent','canceled','unknown','incomplete','error')
      OR p_result NOT IN ('observed','review')
+     OR p_checked_at IS NULL OR p_checked_at>clock_timestamp()
      OR (p_result='review' AND p_reason='') THEN
     RAISE EXCEPTION 'BL-02B: unauthorized negative observation';
   END IF;
@@ -98,6 +99,17 @@ BEGIN
           OR p_charge_scan IS DISTINCT FROM true OR p_charge_count IS NULL
           OR p_charge_digest !~ '^[0-9a-f]{64}$')) THEN
     RAISE EXCEPTION 'BL-02B: negative observation does not match checkout';
+  END IF;
+  IF v_order.state='closed_unpaid' THEN
+    SELECT id INTO v_id FROM public.store_checkoutclosureevidence
+      WHERE order_id=p_order AND attempt_id=p_attempt
+        AND checkout_request_id=p_request AND session_id=p_session
+        AND pi_presence=p_presence AND reason_code=p_reason
+        AND result='closed' ORDER BY id DESC LIMIT 1;
+    IF v_id IS NULL THEN
+      RAISE EXCEPTION 'BL-02B: closed operation has incompatible evidence';
+    END IF;
+    RETURN v_id;
   END IF;
   SELECT * INTO v_old FROM public.store_checkoutclosureevidence
     WHERE source_key=p_key FOR UPDATE;
@@ -131,7 +143,7 @@ BEGIN
      p_session_status,p_payment_status,p_presence,p_intent,p_intent_status,
      p_intent_amount,p_received,p_capturable,p_intent_currency,p_charge_scan,
      p_charge_count,p_charge_digest,p_amount,p_currency,p_price,p_product,p_quantity,
-     'stripe_test_authenticated',p_result,p_reason,now()) RETURNING id INTO v_id;
+     'stripe_test_authenticated',p_result,p_reason,p_checked_at) RETURNING id INTO v_id;
   RETURN v_id;
 END $$;
 
@@ -246,9 +258,9 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.store_bl02b_late_payment(
-  p_order bigint,p_attempt bigint,p_event bigint,p_session text,
+  p_key uuid,p_order bigint,p_attempt bigint,p_event bigint,p_session text,
   p_intent text,p_account text,p_environment text,p_amount bigint,
-  p_currency text,p_price text,p_product text,p_digest text
+  p_currency text,p_price text,p_product text,p_digest text,p_reason text
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE v_order public.store_order%ROWTYPE;
@@ -257,32 +269,38 @@ DECLARE v_order public.store_order%ROWTYPE;
         v_case bigint;
 BEGIN
   IF NOT pg_has_role(session_user,'mp_b03d_executor_test','member')
-     OR p_environment<>'test' OR p_digest !~ '^[0-9a-f]{64}$' THEN
+     OR p_environment<>'test' OR p_digest !~ '^[0-9a-f]{64}$'
+     OR p_reason NOT IN ('paid_after_unpaid_closure',
+                         'partial_payment_after_unpaid_closure',
+                         'contradictory_payment_after_unpaid_closure') THEN
     RAISE EXCEPTION 'BL-02B: unauthorized late-payment investigation';
   END IF;
   SELECT * INTO v_order FROM public.store_order WHERE id=p_order FOR UPDATE;
   SELECT * INTO v_attempt FROM public.store_paymentattempt WHERE id=p_attempt FOR UPDATE;
-  SELECT * INTO v_event FROM public.store_paymentproviderevent WHERE id=p_event FOR UPDATE;
-  IF v_order.id IS NULL OR v_attempt.id IS NULL OR v_event.id IS NULL
+  IF p_event IS NOT NULL THEN
+    SELECT * INTO v_event FROM public.store_paymentproviderevent WHERE id=p_event FOR UPDATE;
+  END IF;
+  IF v_order.id IS NULL OR v_attempt.id IS NULL
      OR v_order.state<>'closed_unpaid' OR v_order.paid_at IS NOT NULL
      OR v_attempt.order_id<>v_order.id OR v_attempt.state<>'expired'
      OR v_attempt.checkout_session_id<>p_session
      OR v_attempt.provider_account_id<>p_account
      OR v_order.environment<>p_environment OR v_attempt.environment<>p_environment
-     OR v_event.state NOT IN ('pending_reconciliation','contradiction')
-     OR v_event.order_id<>v_order.id OR v_event.attempt_id<>v_attempt.id
-     OR v_event.provider_account_id<>p_account OR v_event.environment<>p_environment
-     OR v_event.external_object_id<>p_session
-     OR v_event.event_type NOT IN ('checkout.session.completed',
-          'checkout.session.async_payment_succeeded')
-     OR v_event.claimed_payment_status IS DISTINCT FROM 'paid'
-     OR v_event.claimed_payment_intent_id IS DISTINCT FROM p_intent
-     OR v_event.claimed_amount_minor IS DISTINCT FROM p_amount
-     OR v_event.claimed_currency IS DISTINCT FROM p_currency
-     OR (v_event.claimed_operation_id IS NOT NULL
-         AND v_event.claimed_operation_id<>v_attempt.operation_id)
-     OR (v_event.claimed_order_public_id IS NOT NULL
-         AND v_event.claimed_order_public_id<>v_order.public_id)
+     OR (p_event IS NOT NULL AND (v_event.id IS NULL
+         OR v_event.state NOT IN ('pending_reconciliation','contradiction')
+         OR v_event.order_id<>v_order.id OR v_event.attempt_id<>v_attempt.id
+         OR v_event.provider_account_id<>p_account OR v_event.environment<>p_environment
+         OR v_event.external_object_id<>p_session
+         OR v_event.event_type NOT IN ('checkout.session.completed',
+              'checkout.session.async_payment_succeeded')
+         OR v_event.claimed_payment_status IS DISTINCT FROM 'paid'
+         OR v_event.claimed_payment_intent_id IS DISTINCT FROM p_intent
+         OR v_event.claimed_amount_minor IS DISTINCT FROM p_amount
+         OR v_event.claimed_currency IS DISTINCT FROM p_currency
+         OR (v_event.claimed_operation_id IS NOT NULL
+             AND v_event.claimed_operation_id<>v_attempt.operation_id)
+         OR (v_event.claimed_order_public_id IS NOT NULL
+             AND v_event.claimed_order_public_id<>v_order.public_id)))
      OR v_order.amount_minor<>p_amount OR v_order.currency<>p_currency
      OR v_order.stripe_price_id_snapshot<>p_price
      OR v_order.stripe_product_id_snapshot<>p_product
@@ -291,20 +309,20 @@ BEGIN
     RAISE EXCEPTION 'BL-02B: late-payment facts do not correlate';
   END IF;
   SELECT id INTO v_case FROM public.store_financialinvestigation
-    WHERE provider_event_id=p_event AND kind='incident'
-      AND reason_code='paid_after_unpaid_closure';
+    WHERE request_key=p_key AND kind='incident';
   IF v_case IS NOT NULL THEN RETURN v_case; END IF;
   INSERT INTO public.store_financialinvestigation
     (request_key,kind,state,order_id,provider_event_id,reason_code,result_code,
      hold_active,requested_at,finished_at,retry_count)
-  VALUES (gen_random_uuid(),'incident','review',p_order,p_event,
-     'paid_after_unpaid_closure','priority_financial_review',false,now(),now(),0)
+  VALUES (p_key,'incident','review',p_order,p_event,
+     p_reason,'priority_financial_review',false,now(),now(),0)
   RETURNING id INTO v_case;
   INSERT INTO public.store_orderauditevent
     (order_id,attempt_id,operation_id,subject,actor,actor_ref,action,
      from_state,to_state,reason,correlation_id,occurred_at)
   VALUES (p_order,p_attempt,gen_random_uuid(),'order','system',
-     'event:' || p_event::text,'late_payment_after_closure',
+     CASE WHEN p_event IS NULL THEN 'authenticated_requery'
+          ELSE 'event:' || p_event::text END,'late_payment_after_closure',
      'closed_unpaid','review',p_digest,NULL,now());
   RETURN v_case;
 END $$;
@@ -396,9 +414,9 @@ def install(apps, schema_editor):
         cursor.execute(EVENT_LOCK)
         for signature in (
             'public.store_bl02b_evidence_guard()',
-            'public.store_bl02b_record(uuid,bigint,bigint,bigint,text,text,text,text,text,text,text,text,bigint,bigint,bigint,text,boolean,integer,text,bigint,text,text,text,integer,text,text)',
+            'public.store_bl02b_record(uuid,bigint,bigint,bigint,text,text,text,text,text,text,text,text,bigint,bigint,bigint,text,boolean,integer,text,bigint,text,text,text,integer,text,text,timestamptz)',
             'public.store_bl02b_close(bigint)',
-            'public.store_bl02b_late_payment(bigint,bigint,bigint,text,text,text,text,bigint,text,text,text,text)',
+            'public.store_bl02b_late_payment(uuid,bigint,bigint,bigint,text,text,text,text,bigint,text,text,text,text,text)',
             'public.store_bl02b_event_lock()',
         ):
             cursor.execute(f'ALTER FUNCTION {signature} OWNER TO mp_b03d_owner')
@@ -430,10 +448,10 @@ def uninstall(apps, schema_editor):
         cursor.execute(_replace_once(attempt, ATTEMPT_BRANCH,
             'IF '))
         cursor.execute('DROP FUNCTION public.store_bl02b_close(bigint)')
-        cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_late_payment(bigint,bigint,bigint,text,text,text,text,bigint,text,text,text,text)')
+        cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_late_payment(uuid,bigint,bigint,bigint,text,text,text,text,bigint,text,text,text,text,text)')
         cursor.execute('DROP TRIGGER IF EXISTS store_bl02b_event_lock_trg ON public.store_paymentproviderevent')
         cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_event_lock()')
-        cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_record(uuid,bigint,bigint,bigint,text,text,text,text,text,text,text,text,bigint,bigint,bigint,text,boolean,integer,text,bigint,text,text,text,integer,text,text)')
+        cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_record(uuid,bigint,bigint,bigint,text,text,text,text,text,text,text,text,bigint,bigint,bigint,text,boolean,integer,text,bigint,text,text,text,integer,text,text,timestamptz)')
         cursor.execute('DROP FUNCTION IF EXISTS public.store_bl02b_record(uuid,bigint,bigint,bigint,text,text,text,text,text,text,text,text,bigint,bigint,bigint,text,boolean,integer,text,bigint,text,text,text,integer,text)')
         cursor.execute('DROP TRIGGER store_bl02b_evidence_guard_trg ON public.store_checkoutclosureevidence')
         cursor.execute('DROP FUNCTION public.store_bl02b_evidence_guard()')

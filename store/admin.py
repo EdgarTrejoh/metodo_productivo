@@ -8,8 +8,9 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
-from django.urls import path
+from django.urls import path, reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 from .delivery_services import active_reservation_cutoff, download_counts
 from .financial_exception_codes import classify_exception
@@ -148,9 +149,29 @@ class CheckoutRequestAdmin(StoreReadOnlyAdmin):
 
 class CheckoutClosureEvidenceAdmin(StoreReadOnlyAdmin):
     list_display = ('order', 'attempt', 'session_id', 'pi_presence',
-                    'result', 'reason_code', 'checked_at', 'closed_at')
+                    'result', 'reason_code', 'operational_class',
+                    'investigation_action', 'checked_at', 'closed_at')
     list_filter = ('pi_presence', 'result', 'checked_at')
     search_fields = ('order__public_id', 'session_id', 'payment_intent_id')
+    readonly_fields = ('operational_class', 'investigation_action')
+
+    @admin.display(description='Clasificación operativa')
+    def operational_class(self, obj):
+        if obj.result == CheckoutClosureEvidence.Result.REVIEW:
+            return 'Contradicción: revisión financiera pendiente'
+        if obj.pi_presence in ('unknown', 'incomplete', 'error'):
+            return 'Evidencia temporalmente insuficiente'
+        if obj.result == CheckoutClosureEvidence.Result.CLOSED:
+            return 'Cierre impago acreditado'
+        return 'Evidencia impaga observada; cierre pendiente'
+
+    @admin.display(description='Seguimiento')
+    def investigation_action(self, obj):
+        if obj.result != CheckoutClosureEvidence.Result.REVIEW:
+            return '—'
+        url = reverse(f'{self.admin_site.name}:store_financialinvestigation_add')
+        return format_html('<a href="{}?kind=investigate&order={}&reason_code=operator_review">'
+                           'Solicitar investigación</a>', url, obj.order_id)
 
 
 class PaymentProviderEventAdmin(StoreReadOnlyAdmin):

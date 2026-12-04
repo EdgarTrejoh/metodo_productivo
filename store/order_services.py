@@ -5,11 +5,13 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max, QuerySet
+from django.db.models import Max, Q, QuerySet
 from django.utils import timezone
 
 from content.models import PublicationStatus
-from store.models import DigitalProduct, Order, OrderAuditEvent, PaymentAttempt, ProductFileVersion
+from store.models import (DigitalProduct, FinancialInvestigation,
+    FinancialVerification, Order, OrderAuditEvent, PaymentAttempt,
+    PaymentProviderEvent, ProductFileVersion)
 from store.file_versions import verify_file_version, FileVersionError
 
 
@@ -70,7 +72,8 @@ def get_order_by_creation_key(*, creation_key, product_id, environment):
     return _same_intention(order, product_id, environment)
 
 
-def create_order(*, product_id, creation_key, environment):
+def create_order(*, product_id, creation_key, environment,
+                 predecessor_order_id=None):
     """Crea una orden por intención; repeticiones recuperan su snapshot original."""
     if environment not in DigitalProduct.StripeEnvironment.values:
         raise InvalidOrderOperation('Entorno inválido.')
@@ -81,6 +84,23 @@ def create_order(*, product_id, creation_key, environment):
             existing = Order.objects.filter(creation_key=creation_key).first()
             if existing:
                 return _same_intention(existing, product_id, environment)
+            predecessor = None
+            if predecessor_order_id is not None:
+                predecessor = Order.objects.select_for_update().get(
+                    pk=predecessor_order_id, product_id=product_id,
+                    environment=environment)
+                if predecessor.state != Order.State.CLOSED_UNPAID or (
+                    FinancialVerification.objects.filter(order=predecessor,
+                        paid_at__isnull=False).exists()
+                    or FinancialInvestigation.objects.filter(order=predecessor,
+                        kind='incident', reason_code='paid_after_unpaid_closure').exists()
+                    or PaymentProviderEvent.objects.filter(order=predecessor).filter(
+                        Q(claimed_payment_status='paid') |
+                        Q(event_type__in=('checkout.session.completed',
+                            'checkout.session.async_payment_succeeded',
+                            'payment_intent.succeeded', 'charge.succeeded'))).exists()
+                ):
+                    raise OrderConflict('La intención anterior requiere revisión financiera.')
             product = DigitalProduct.objects.select_for_update().get(pk=product_id)
             if (product.status != PublicationStatus.PUBLISHED
                     or not product.published_at or product.published_at > timezone.now()):
@@ -110,6 +130,9 @@ def create_order(*, product_id, creation_key, environment):
                 file_sha256_snapshot=version.sha256 if version else '',
                 file_size_bytes_snapshot=version.size_bytes if version else None,
             )
+            if predecessor is not None:
+                _audit(order, subject='order', action='checkout_restarted_from_closed',
+                       correlation_id=predecessor.public_id)
             return order
     except IntegrityError:
         # La unicidad en DB decide la carrera entre conexiones concurrentes.

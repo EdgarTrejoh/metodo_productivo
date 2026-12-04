@@ -360,6 +360,12 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
     if connection.vendor != 'postgresql':
         raise FinancialConflict('postgresql_required')
     order = Order.objects.get(pk=order_id)
+    if order.state == Order.State.CLOSED_UNPAID:
+        from store.checkout_closure import investigate_late_test_payment
+        result = investigate_late_test_payment(order_id=order_id,
+            event_id=provider_event_id, provider=provider,
+            finance_connection=finance_connection)
+        return ReconciliationResult(result.state, reason=result.reason)
     if order.state == Order.State.PAID:
         entitlement = DeliveryEntitlement.objects.get(order=order)
         verification = FinancialVerification.objects.get(order=order, state='applied')
@@ -542,6 +548,13 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
             finance_connection.commit()
         except psycopg.Error as exc:
             finance_connection.rollback()
+            if Order.objects.filter(pk=order.pk,
+                    state=Order.State.CLOSED_UNPAID).exists():
+                from store.checkout_closure import investigate_late_test_payment
+                result = investigate_late_test_payment(order_id=order.pk,
+                    event_id=provider_event_id, provider=provider,
+                    finance_connection=finance_connection)
+                return ReconciliationResult(result.state, reason=result.reason)
             expected_race = (
                 isinstance(exc, psycopg.errors.UniqueViolation)
                 and exc.diag.constraint_name == 'store_fin_one_ready_order'
@@ -598,6 +611,13 @@ def _reconcile_payment(*, order_id, provider, finance_connection, provider_event
         finance_connection.commit()
     except psycopg.errors.RaiseException as exc:
         finance_connection.rollback()
+        if Order.objects.filter(pk=order.pk,
+                state=Order.State.CLOSED_UNPAID).exists():
+            from store.checkout_closure import investigate_late_test_payment
+            result = investigate_late_test_payment(order_id=order.pk,
+                event_id=provider_event_id, provider=provider,
+                finance_connection=finance_connection)
+            return ReconciliationResult(result.state, reason=result.reason)
         if 'BL-02: financial operation reserved' in str(exc):
             return ReconciliationResult('pending_delivery', verification_id,
                                         reason='financial_operation_reserved')

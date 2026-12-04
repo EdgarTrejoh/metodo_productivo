@@ -7,7 +7,7 @@ import psycopg
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from datetime import timedelta
 
@@ -72,7 +72,7 @@ class Command(BaseCommand):
             environment='test', state__in=(PaymentProviderEvent.State.PENDING,
                                            PaymentProviderEvent.State.CONTRADICTION),
             event_type__in=('checkout.session.completed', 'checkout.session.async_payment_succeeded'),
-            order__isnull=False).exclude(order__financial_investigations__kind='hold',
+            order__state=Order.State.AWAITING_PAYMENT).exclude(order__financial_investigations__kind='hold',
                 order__financial_investigations__hold_active=True).order_by('pk')[:20]
         for event in events:
             candidates[event.order_id] = event.pk
@@ -113,12 +113,16 @@ class Command(BaseCommand):
         if candidates:
             self.stdout.write(f'test_reconciliation_applied={applied} pending={pending}')
         late_events = PaymentProviderEvent.objects.filter(
-            environment='test', state=PaymentProviderEvent.State.PENDING,
+            environment='test', state__in=(PaymentProviderEvent.State.PENDING,
+                                           PaymentProviderEvent.State.CONTRADICTION),
             event_type__in=('checkout.session.completed',
                             'checkout.session.async_payment_succeeded'),
-            order__state=Order.State.CLOSED_UNPAID).exclude(
+            order__state=Order.State.CLOSED_UNPAID).filter(
+            Q(retry_count=0) | Q(last_attempt_at__lt=timezone.now()-timedelta(minutes=1))
+            ).exclude(
             investigations__kind='incident',
-            investigations__reason_code='paid_after_unpaid_closure').order_by('pk')[:20]
+            investigations__reason_code='paid_after_unpaid_closure').order_by(
+                'retry_count', 'last_attempt_at', 'pk')[:20]
         for event_id in late_events.values_list('pk', flat=True):
             try:
                 investigate_late_test_payment(event_id=event_id, provider=provider,
@@ -126,6 +130,9 @@ class Command(BaseCommand):
             except Exception as exc:
                 self.stderr.write('test_late_payment_error=' + type(exc).__name__)
                 finance.rollback()
+            finally:
+                PaymentProviderEvent.objects.filter(pk=event_id).update(
+                    last_attempt_at=timezone.now(), retry_count=F('retry_count') + 1)
         for entitlement in DeliveryEntitlement.objects.filter(environment='test',
                 status=DeliveryEntitlement.Status.ACTIVE).select_related('order').order_by('pk')[:20]:
             try:
