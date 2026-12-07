@@ -1,5 +1,13 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02D.6 — Condiciones de activación V3 (7 de diciembre de 2026)
+
+La configuración de firma del webhook TEST quedó sincronizada entre el secreto vigente del CLI, `.env.docker`, Compose y el contenedor web recreado sin reconstrucción. El antiguo valor local expuesto no supera `verify_signature()`; un POST sin firma fue rechazado sin crear evidencia. Antes de una nueva compra, repetir la comparación booleana con el listener efectivo y comprobar que reenvía a `127.0.0.1:8777/tienda/stripe/webhook/`, sin mostrar la firma.
+
+No arrancar `process_test_payments` general como parte de la primera compra V3: su ciclo procesaría además órdenes 8/10/11 (Sessions vencidas impagas sin PI), orden 9 (PI cancelado con cero recibido, Charge no capturada), y eventos tardíos 7/orden 6 y 42/orden 13. La reserva de orden 5 bloquea su cierre; los cuatro `unknown_session` sin orden no se asocian. El comando `--once` recorre igualmente toda esa cola. Para una compra nueva aislada se puede reutilizar la conciliación individual por `order_id` y rol financiero restringido, después de comprobar webhook exacto y hechos Stripe TEST; el promotor sólo hace el recorrido de navegador. La activación general exige autorización expresa de sus efectos históricos y revisión de los resultados, sin resolver por aproximación ni alterar derechos previos.
+
+La descarga manual del derecho 6 consumió una cuota legítima: 2/3 restantes. El binario adquirido conserva exactamente el marcador sintético de 22 bytes de su snapshot; por eso no abre como PDF. Para V3, utilizar un producto con versión PDF auténtica, abrirla y validar su contenido antes de publicar y comprar. La carga administrativa actual comprueba sólo `%PDF` y extensión; no garantiza un PDF válido. La versión del producto 2 pasa `pdfinfo` (una página), pero el promotor debe decidir si su contenido representa el archivo comercial que desea probar. No reemplazar el archivo histórico de la orden 6 ni modificar su consumo.
+
 ## Anexo BL-02D.5 — Resultado de reanudación controlada (7 de diciembre de 2026)
 
 La lectura de Charges con la clave restringida Stripe TEST fue autorizada por el promotor y ya no produjo HTTP 403. La reconsulta exacta de orden 6 acreditó Session `complete/paid`, PaymentIntent `succeeded/automatic_async`, 2,000 unidades menores MXN recibidas, capturable cero y Charge vinculada capturada por 2,000, sin reembolso ni disputa. Cuenta TEST, evento, líneas, snapshot, identidad y archivo fueron concordantes. La investigación individual 3 registró verificación nueva 8 `ready` conservando la verificación histórica 2 `review`.
