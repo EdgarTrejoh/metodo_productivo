@@ -1,5 +1,11 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02D.6 — Ciclo histórico y arranque V3 (7 de diciembre de 2026)
+
+Un único ciclo `process_test_payments --once`, precedido por inventario exacto, cerró por impago las órdenes 8–11 mediante evidencia negativa durable y clasificó los eventos tardíos 7 y 42 como `corroborated`. No concedió derechos nuevos; la huella de los seis derechos y 12 tentativas de descarga permaneció idéntica. La orden 5 sigue bajo reserva activa y los cuatro eventos `unknown_session` permanecen sin vínculo. La captura de stdout del ciclo falló por una opción de PowerShell; el resultado se acredita con consulta posterior de estados, evidencias, conteos y huellas, sin repetir la transición.
+
+Con cola financiera y de entrega vacía se inició el listener CLI TEST con salida suprimida y destino local exacto; el secreto se cotejó sólo mediante booleanos. Finance ordinario quedó activo con la imagen existente para el recorrido de compra que hará el promotor. La ficha del producto 2 está disponible en `http://127.0.0.1:8777/tienda/producto-nuevo-admin-test/`; su PDF pasa `pdfinfo`, pero la idoneidad del contenido requiere revisión humana. La recepción del webhook, confirmación, Mailpit, descarga y vista móvil V3 no se acreditan hasta observar la compra personal. No ejecutar una compra sintética adicional ni iniciar BL-02D.7 por este arranque.
+
 ## Anexo BL-02D.6 — Condiciones de activación V3 (7 de diciembre de 2026)
 
 La configuración de firma del webhook TEST quedó sincronizada entre el secreto vigente del CLI, `.env.docker`, Compose y el contenedor web recreado sin reconstrucción. El antiguo valor local expuesto no supera `verify_signature()`; un POST sin firma fue rechazado sin crear evidencia. Antes de una nueva compra, repetir la comparación booleana con el listener efectivo y comprobar que reenvía a `127.0.0.1:8777/tienda/stripe/webhook/`, sin mostrar la firma.
