@@ -1,5 +1,13 @@
 # B-03D — Diseño previo de confirmación financiera y concesión
 
+## Anexo BL-02D.7 — Cierre V3 con reserva expresa (7 de diciembre de 2026)
+
+El promotor autoriza cerrar BL-02D.6 y V3 como **CONFORME CON RESERVA EXPRESA**. La prueba local TEST de la orden 17 (`9a5b6fec-d087-4e87-8815-72c5d874cae8`) acreditó webhook 57 aplicado, verificación 10 aplicada y derecho único 8, sin descargas; las órdenes y derechos anteriores conservaron sus atributos. La vista de resultado y el acceso de la orden 16 fueron legibles a 390 px sin desplazamiento horizontal. El agotamiento de 60 segundos y la actualización manual posteriores fueron confirmados por el promotor.
+
+La pestaña pendiente abierta antes del pago agotó el polling y permaneció pendiente. La pestaña de retorno de Stripe mostró confirmación mediante carga inicial, sin recarga manual del promotor. Por tanto, **OBS-15 sigue abierta** exclusivamente para observar en navegador una transición automática de pendiente a confirmado y la detención de consultas tras alcanzar el estado terminal. No clasificar esta falta de evidencia como defecto confirmado ni como prueba aprobada. Las pruebas JavaScript 3/3 y la regresión PostgreSQL 403/403 acreditan código en aislamiento, pero no sustituyen ese control de aceptación. La tienda no se habilitará en producción antes de acreditarlo.
+
+BL-02D.7 no modifica B-03D, migraciones, roles, código, pagos, derechos ni entrega. La orden 5 permanece reservada; los eventos `unknown_session` 19/30/36/38 conservan su incertidumbre. Siguen pendientes la decisión comercial sobre vigencia tras demora de plataforma, la validez estructural de PDF en Admin y los riesgos de SMTP, permisos de descargas, reversión parcial y retención registrados en el backlog. El cierre V3 es local TEST y no autoriza producción, push ni nuevas transiciones financieras.
+
 ## Anexo BL-02D.6 — Ciclo histórico y arranque V3 (7 de diciembre de 2026)
 
 Un único ciclo `process_test_payments --once`, precedido por inventario exacto, cerró por impago las órdenes 8–11 mediante evidencia negativa durable y clasificó los eventos tardíos 7 y 42 como `corroborated`. No concedió derechos nuevos; la huella de los seis derechos y 12 tentativas de descarga permaneció idéntica. La orden 5 sigue bajo reserva activa y los cuatro eventos `unknown_session` permanecen sin vínculo. La captura de stdout del ciclo falló por una opción de PowerShell; el resultado se acredita con consulta posterior de estados, evidencias, conteos y huellas, sin repetir la transición.
