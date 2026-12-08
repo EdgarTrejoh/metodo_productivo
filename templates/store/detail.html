@@ -12,20 +12,22 @@
     <h1>{{ product.name }}</h1>
     {% if product.summary %}<p class="interior-lead">{{ product.summary }}</p>{% endif %}
   </header>
-  {% if product.image %}<figure class="store-image"><img src="{{ product.image.public_url }}" alt="{{ product.image.alt_text }}"><figcaption>{{ product.image.description }}</figcaption></figure>{% endif %}
+  {% if product.image %}<figure class="store-image"><img src="{{ product.image.public_url }}" alt="{{ product.image.alt_text }}"><figcaption>{{ product.image.description }}</figcaption></figure>{% else %}<div class="store-image-placeholder">Producto digital</div>{% endif %}
   <div class="store-detail-grid">
     <div class="store-copy">
       {% if product.description %}<section><h2>Descripción</h2><p>{{ product.description|linebreaksbr }}</p></section>{% endif %}
       {% if product.benefits %}<section><h2>Beneficios</h2><p>{{ product.benefits|linebreaksbr }}</p></section>{% endif %}
       {% if product.contents %}<section><h2>Contenido</h2><p>{{ product.contents|linebreaksbr }}</p></section>{% endif %}
+      {% if show_test_checkout and not preview %}<section class="store-purchase-guide" aria-labelledby="purchase-guide-title"><h2 id="purchase-guide-title">Cómo funciona la compra</h2><ol><li>Inicia la compra de este producto en Stripe Checkout TEST.</li><li>Indica allí el correo al que deseas recibir el acceso.</li><li>Cuando se confirme el pago, recibirás el acceso al archivo digital por correo.</li></ol><p>Consulta el plazo y el límite de descargas en las condiciones de entrega de esta ficha.</p></section>{% endif %}
     </div>
     <aside class="store-facts" aria-label="Detalles del producto">
-      {% if product.price %}<p><strong>Precio</strong><span>{{ product.price|floatformat:2 }} {{ product.currency }}</span></p>{% endif %}
+      {% if product.price %}<p class="store-fact-price"><strong>Precio</strong><span>{{ product.price|floatformat:2 }} {{ product.currency }}</span></p>{% endif %}
       {% if show_test_checkout and not preview %}<form action="{% url 'store_checkout' product.slug %}" method="post">{% csrf_token %}<input type="hidden" name="intent" value="{{ checkout_intent }}"><button class="button store-test-checkout" type="submit">Comprar con Stripe TEST</button></form><p class="store-test-note">Indicarás el correo para la entrega en Stripe Checkout. Pago simulado con tarjeta de prueba; no se realizan cargos reales.</p>{% endif %}
       {% if product.version %}<p><strong>Versión</strong><span>{{ product.version }}</span></p>{% endif %}
       {% if product.software_requirements %}<p><strong>Requisitos de software</strong><span>{{ product.software_requirements|linebreaksbr }}</span></p>{% endif %}
       {% if product.delivery_terms %}<p><strong>Condiciones de entrega</strong><span>{{ product.delivery_terms|linebreaksbr }}</span></p>{% endif %}
       {% if not show_test_checkout and not preview %}<p class="store-unavailable">La compra en línea todavía no está disponible.</p>{% endif %}
+      {% if not preview %}<p class="store-recovery-link">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras</a>.</p>{% endif %}
     </aside>
   </div>
   <p class="article-return"><a href="{% url 'store' %}">← Volver a la tienda</a></p>

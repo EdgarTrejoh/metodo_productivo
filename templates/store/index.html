@@ -7,6 +7,7 @@
   <p class="eyebrow">Herramientas digitales</p>
   <h1 id="page-title">Tienda digital</h1>
   <p class="interior-lead">{% if products %}Explora los productos digitales publicados. Los productos preparados pueden comprarse con Stripe TEST.{% else %}Aquí encontrarás productos digitales cuando estén publicados.{% endif %}</p>
+  <p class="store-recovery-link">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras</a>.</p>
 </section>
 <section class="published-content" aria-labelledby="products-title">
   <h2 id="products-title">Productos publicados</h2>
@@ -14,7 +15,7 @@
   <div class="article-grid store-grid">
     {% for product in products %}
     <article class="article-card store-card">
-      {% if product.image %}<img class="article-card-image" src="{{ product.image.thumbnail_url }}" alt="{{ product.image.alt_text }}" loading="lazy">{% endif %}
+      {% if product.image %}<img class="article-card-image" src="{{ product.image.thumbnail_url }}" alt="{{ product.image.alt_text }}" loading="lazy">{% else %}<div class="store-card-placeholder">Producto digital</div>{% endif %}
       <p class="eyebrow">Versión {{ product.version }}</p>
       <h3><a href="{% url 'store_detail' product.slug %}">{{ product.name }}</a></h3>
       <p>{{ product.summary }}</p>

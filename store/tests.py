@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -69,6 +69,38 @@ class StoreTests(TransactionTestCase):
         self.assertNotContains(self.client.get(reverse('store')), 'Borrador')
         self.assertEqual(self.client.get(reverse('store_detail', args=[product.slug])).status_code, 404)
         self.assertEqual(self.client.get(reverse('otpadmin:store_digitalproduct_preview', args=[product.pk])).status_code, 302)
+
+    def test_catalog_recovers_purchases_and_handles_products_with_or_without_image(self):
+        without_image = DigitalProduct.objects.create(**self.data(status=PublicationStatus.PUBLISHED))
+        with_image = DigitalProduct.objects.create(**self.data(
+            'producto-con-imagen', image=self.image(), status=PublicationStatus.PUBLISHED,
+        ))
+        response = self.client.get(reverse('store'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse('store_recover'))
+        self.assertContains(response, 'Recupera el acceso a tus compras')
+        self.assertContains(response, 'store-card-placeholder', count=1)
+        self.assertContains(response, 'class="article-card-image"', count=1)
+        self.assertContains(response, reverse('store_detail', args=[without_image.slug]))
+        self.assertContains(response, reverse('store_detail', args=[with_image.slug]))
+        self.assertContains(response, '499.00 MXN', count=2)
+
+    def test_product_detail_keeps_checkout_identity_and_shows_terms(self):
+        product = DigitalProduct.objects.create(**self.data(status=PublicationStatus.PUBLISHED))
+        client = Client(enforce_csrf_checks=True)
+        with patch('store.views._ready', return_value=True):
+            response = client.get(reverse('store_detail', args=[product.slug]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'store-image-placeholder')
+        self.assertContains(response, '499.00 MXN')
+        self.assertContains(response, 'Entrega de prueba.')
+        self.assertContains(response, 'Cómo funciona la compra')
+        self.assertContains(response, reverse('store_recover'))
+        self.assertContains(response, reverse('store_checkout', args=[product.slug]))
+        self.assertContains(response, 'name="intent"')
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        self.assertNotContains(response, 'name="email"')
+        self.assertEqual(client.session[f'checkout_intent_{product.pk}']['product_id'], product.pk)
 
     def test_publishing_requires_complete_data_and_rejects_bad_references(self):
         with self.assertRaises(ValidationError):
