@@ -360,14 +360,14 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-07 | BL-05 / P2 | Mejora visual | Identidad del backoffice; M | Registrada |
 | OBS-08 | BL-05 / P2 | Mejora operativa | Idioma mixto en Admin; M | Registrada |
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
-| OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | Implementada en BL-03A; pendiente de aceptación visual |
-| OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | Presentación alternativa implementada en BL-03A; pendiente de aceptación visual |
+| OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | **Cerrada en BL-03A; aceptación funcional del promotor** |
+| OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | **Cerrada en BL-03A; presentación alternativa aceptada funcionalmente** |
 | OBS-12 | BL-01 / P0 | Defecto de experiencia e identidad corregido | Doble captura observada en la versión anterior; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
-| OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | Implementada en BL-03A; pendiente de aceptación visual |
-| OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | Implementada en BL-03A; pendiente de aceptación visual |
+| OBS-13 | BL-03 / P1 | Mejora de experiencia | Explicación de pago y entrega; M | **Cerrada en BL-03A; aceptación funcional del promotor** |
+| OBS-14 | BL-03 / P1 | Mejora visual | Jerarquía de ficha, precio y CTA; M | **Cerrada en BL-03A en su alcance funcional; homologación estética independiente** |
 | OBS-15 | BL-02 / P1 | Mejora de coherencia | URL `estado=pendiente` tras confirmación; M | Registrada |
-| OBS-16 | BL-03 / P1 | Mejora de experiencia | UUID completo como referencia comercial; M | Registrada |
-| OBS-17 | BL-03 / P1 | Mejora de experiencia | Resumen de confirmación; M | Registrada |
+| OBS-16 | BL-03 / P1 | Mejora de experiencia | UUID completo como referencia comercial; M | BL-03B preparada; formato pendiente de decisión del promotor |
+| OBS-17 | BL-03 / P1 | Mejora de experiencia | Resumen de confirmación; M | BL-03B preparada; implementación pendiente del formato de OBS-16 |
 | OBS-18 | BL-03 / P1 | Mejora de experiencia | Información en página privada de entrega; M | Registrada |
 | OBS-19 | BL-03 / P1 | Mejora de comunicación | Correos inicial y de recuperación similares; M | Registrada |
 | OBS-20 | BL-03 / P1 | Mejora de experiencia | Confirmación de solicitud de recuperación; M | Registrada |
@@ -539,3 +539,20 @@ Se aplicó la identidad vigente del portal (paleta, tipografía, tarjetas y CTA 
 La comprobación previa de la parada de finance encontró cero investigaciones reclamadas, cero lotes de recuperación en envío y ninguna transacción financiera abierta. Las dos pruebas PostgreSQL focalizadas de catálogo y ficha aprobaron, 2/2, salida 0, con imagen sintética y sin imagen; no se ejecutó una compra ni una regresión integral. La aceptación visual del promotor de OBS-10, OBS-11, OBS-13 y OBS-14 permanece pendiente. OBS-15 conserva su reserva de navegador y no se modificó.
 
 La validación visual local posterior al fast-forward se realizó en catálogo y ficha a 1280 px y con emulación real de 390 px. En ambas páginas móviles `innerWidth=390` y `documentElement.scrollWidth=390`: sin desplazamiento horizontal. Las capturas están fuera de Git en `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL03A_2026-12-07\` (`catalogo_escritorio_real.jpg`, `catalogo_movil_390_real.jpg`, `ficha_escritorio_real.jpg`, `ficha_movil_390_real.jpg`). El orden de teclado llevó desde el CTA de Checkout al enlace de recuperación; el enlace abrió `GET /tienda/recuperar/` correctamente. Los dos productos publicados actuales carecen de imagen asociada, por lo que se comprobó la alternativa textual en el entorno integrado; la rama con imagen se acreditó mediante fixture sintético en la prueba focalizada. No se realizaron POST de compra o recuperación.
+
+### Aceptación funcional BL-03A y preparación BL-03B
+
+El promotor aceptó expresamente BL-03A y OBS-10, OBS-11, OBS-13 y OBS-14 en su alcance funcional el 7 de diciembre de 2026. Se cierran esos cuatro IDs. La homologación visual y los ajustes exclusivamente estéticos son un esfuerzo independiente; no se reabren aquí ni motivan cambios de pantalla en BL-03B.
+
+**Contrato actual de referencia.** `Order.public_id` es un UUID único e inmutable (`store/models.py`), usado como `client_reference_id` en Checkout, en las URLs de retorno y consulta autorizadas por sesión (`store/checkout_services.py`, `store/views.py`), en la selección de compras y el resumen público (`templates/store/result.html`), en el correo consolidado de recuperación (`store/delivery_services.py`) y en la búsqueda de Admin (`store/admin.py`). El UUID no constituye autorización por sí solo. Las órdenes históricas, los enlaces Stripe y las huellas idempotentes deben conservarlo.
+
+| Alternativa OBS-16 | Unicidad y trazabilidad | Consulta y atención al cliente | Impacto estimado |
+| --- | --- | --- | --- |
+| A. Conservar el UUID completo | Ya existe restricción `UNIQUE` y correlación exacta en toda la cadena. | Búsqueda directa actual en Admin, pero 36 caracteres son difíciles de dictar y copiar. | Nulo; no resuelve la observación de experiencia. |
+| B. Mostrar `MP-` más codificación reversible de los 128 bits completos del UUID (26 caracteres base32, agrupados visualmente) | Conversión uno a uno; se conserva `public_id`, sin alias persistido ni colisiones por truncamiento. URLs, Stripe y auditoría siguen usando UUID. | Requiere decodificar la referencia en una búsqueda administrativa autorizada y ofrecer copia íntegra. Menos caracteres, todavía larga para dictado. | Bajo a medio; sin migración prevista, formatter/parser y pruebas de ida y vuelta. |
+| C. Mostrar `MP-T-000017`/`MP-L-000017` derivado del ID de orden y ambiente | Único en una base, pero no necesariamente entre instalaciones o restauraciones; expone secuencia comercial. Debe mantenerse el UUID para correlación financiera. | Muy fácil de dictar y buscar por ID, siempre indicando ambiente. | Bajo, sin migración; requiere aceptar explícitamente la exposición de secuencia y el alcance local de unicidad. |
+| D. Alias aleatorio corto persistido con restricción única | Unicidad garantizada por PostgreSQL con generación/reintento; se conserva el UUID técnico e histórico. | Código breve, opaco y consultable en Admin. | Medio a alto; migración aditiva, asignación histórica, guardas/permisos y pruebas de concurrencia/reversión. |
+
+**Recomendación técnica para decisión:** B conserva la unicidad y correlación existentes sin añadir estado persistido. No usar un prefijo truncado del UUID como clave de consulta sin control de colisiones. La alternativa C sólo procede si el promotor acepta el alcance de unicidad y la secuencia visible; D si prima una referencia mucho más corta y opaca pese al coste de migración. No se eligió ni implementó ningún formato.
+
+**OBS-17, pendiente de implementación:** el resultado actual muestra producto, importe, UUID y estado; la confirmación no presenta un resumen de pasos siguientes diferenciado. Una vez aprobado el formato, proponer un resumen de la compra confirmada basado en snapshots de `Order` (producto, versión, importe, referencia y fecha de pago) y en la existencia del derecho concedido. El aviso de entrega no debe describirse como enviado hasta acreditarlo; el retorno y el polling siguen siendo de sólo lectura y nunca confirman el pago. La selección entre compras de una misma sesión y la respuesta genérica a referencias no autorizadas se conservan. Pruebas focalizadas: unicidad y conversión de la referencia elegida, pedidos históricos, búsqueda administrativa, selección de compras, privacidad, pago pendiente/retenido frente a confirmado, resumen sin mutaciones y pantalla móvil/teclado. No se modifica la UI por estética en este incremento. **Decisión requerida antes de implementar:** formato A/B/C/D y, para C, exposición de secuencia; para D, nueva persistencia/migración.
