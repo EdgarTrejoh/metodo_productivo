@@ -3,6 +3,7 @@
 import tempfile
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -12,6 +13,7 @@ from django.utils import timezone
 from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from config.urls import site
 from store.commercial_reference import format_commercial_reference
 from store.models import (CheckoutRequest, Order, PaymentAttempt,
                           PaymentProviderEvent)
@@ -103,6 +105,42 @@ class AdminTraceabilityTests(TestCase):
         self.assertContains(checkout_detail, f'Intento #{self.attempt.pk}')
         self.assertContains(checkout_detail, 'Estado')
         self.assertEqual(reverse('otpadmin:store_order_changelist'), '/backoffice/store/order/')
+
+    def test_related_columns_and_indirect_references_respect_record_access(self):
+        reference = format_commercial_reference(self.order.public_id)
+        user = get_user_model().objects.create_user(
+            username=f'limited-related-{uuid.uuid4().hex}', password='test-only', is_staff=True)
+        user.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label='store', codename__in=(
+                'view_paymentattempt', 'view_checkoutrequest')))
+        self.client.force_login(user)
+        device = TOTPDevice.objects.create(user=user, name='related', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        attempt_url = reverse('otpadmin:store_paymentattempt_changelist')
+        attempt_list = self.client.get(attempt_url)
+        self.assertContains(attempt_list, 'Detalle restringido por permisos')
+        self.assertNotContains(attempt_list, reference)
+        checkout_page = self.client.get(reverse('otpadmin:store_checkoutrequest_change',
+                                                args=[self.checkout.pk]))
+        self.assertContains(checkout_page, f'Intento #{self.attempt.pk}')
+        self.assertNotContains(checkout_page, reference)
+
+        self.login()
+        order_admin = site._registry[Order]
+        with patch.object(order_admin, 'has_view_or_change_permission', return_value=False):
+            attempt_list = self.client.get(attempt_url)
+            self.assertContains(attempt_list, 'Detalle restringido por permisos')
+            self.assertNotContains(attempt_list, reference)
+            self.assertNotContains(self.client.get(reverse(
+                'otpadmin:store_checkoutrequest_change', args=[self.checkout.pk])), reference)
+        with patch.object(order_admin, 'get_queryset', return_value=Order.objects.none()):
+            attempt_list = self.client.get(attempt_url)
+            self.assertContains(attempt_list, 'Detalle restringido por permisos')
+            self.assertNotContains(attempt_list, reference)
+            self.assertNotContains(self.client.get(reverse(
+                'otpadmin:store_checkoutrequest_change', args=[self.checkout.pk])), reference)
 
     def test_unsupported_uncorrelated_event_keeps_original_state_and_no_order_link(self):
         event = PaymentProviderEvent.objects.create(

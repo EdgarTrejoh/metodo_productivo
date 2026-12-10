@@ -119,30 +119,48 @@ FIELD_LABELS = {
 }
 
 
-def admin_reference(obj):
+def admin_reference(obj, can_view=None):
     """Referencia operacional inequívoca; nunca incluye correo ni token."""
+    if can_view is not None and not can_view(obj):
+        return 'Detalle restringido por permisos'
+
+    def related(target):
+        return can_view is not None and can_view(target)
+
     if isinstance(obj, Order):
         return f'Compra {format_commercial_reference(obj.public_id)}'
     if isinstance(obj, PaymentAttempt):
-        return f'Intento #{obj.pk} · compra {format_commercial_reference(obj.order.public_id)}'
+        label = f'Intento #{obj.pk}'
+        return (f'{label} · compra {format_commercial_reference(obj.order.public_id)}'
+                if related(obj.order) else label)
     if isinstance(obj, CheckoutRequest):
-        return f'Solicitud Checkout #{obj.pk} · intento #{obj.attempt_id}'
+        label = f'Solicitud Checkout #{obj.pk}'
+        return f'{label} · intento #{obj.attempt_id}' if related(obj.attempt) else label
     if isinstance(obj, PaymentProviderEvent):
         return f'Evento #{obj.pk} · {obj.external_event_id}'
     if isinstance(obj, FinancialVerification):
-        return f'Verificación #{obj.pk} · compra {format_commercial_reference(obj.order.public_id)}'
+        label = f'Verificación #{obj.pk}'
+        return (f'{label} · compra {format_commercial_reference(obj.order.public_id)}'
+                if related(obj.order) else label)
     if isinstance(obj, FinancialInvestigation):
         return f'Investigación #{obj.pk}'
     if isinstance(obj, FinancialInvestigationObservation):
-        return f'Observación #{obj.pk} · investigación #{obj.investigation_id}'
+        label = f'Observación #{obj.pk}'
+        return f'{label} · investigación #{obj.investigation_id}' if related(obj.investigation) else label
     if isinstance(obj, CheckoutClosureEvidence):
-        return f'Evidencia de cierre #{obj.pk} · compra {format_commercial_reference(obj.order.public_id)}'
+        label = f'Evidencia de cierre #{obj.pk}'
+        return (f'{label} · compra {format_commercial_reference(obj.order.public_id)}'
+                if related(obj.order) else label)
     if isinstance(obj, DeliveryEntitlement):
-        return f'Derecho #{obj.pk} · compra {format_commercial_reference(obj.order.public_id)}'
+        label = f'Derecho #{obj.pk}'
+        return (f'{label} · compra {format_commercial_reference(obj.order.public_id)}'
+                if related(obj.order) else label)
     if isinstance(obj, DeliveryAccess):
-        return f'Acceso #{obj.pk} · derecho #{obj.entitlement_id}'
+        label = f'Acceso #{obj.pk}'
+        return f'{label} · derecho #{obj.entitlement_id}' if related(obj.entitlement) else label
     if isinstance(obj, DeliveryDownloadAttempt):
-        return f'Descarga #{obj.pk} · acceso #{obj.access_id}'
+        label = f'Descarga #{obj.pk}'
+        return f'{label} · acceso #{obj.access_id}' if related(obj.access) else label
     if isinstance(obj, DeliveryRecoveryRequest):
         return f'Recuperación #{obj.pk}'
     if isinstance(obj, DigitalProduct):
@@ -150,11 +168,13 @@ def admin_reference(obj):
     return str(obj)
 
 
-def labeled_column(field_name, label):
+def labeled_column(field_name, label, can_view=None):
     def column(obj):
         value = getattr(obj, field_name)
         if isinstance(value, models.Model):
-            return admin_reference(value)
+            if can_view is None:
+                return 'Detalle restringido por permisos'
+            return admin_reference(value, can_view=can_view)
         display = getattr(obj, f'get_{field_name}_display', None)
         return display() if callable(display) else value
 

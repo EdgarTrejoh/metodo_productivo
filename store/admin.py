@@ -52,7 +52,9 @@ class DigitalProductAdminForm(forms.ModelForm):
 
 class StorePresentationMixin:
     def get_list_display(self, request):
-        return tuple(labeled_column(field, FIELD_LABELS[field])
+        checker = getattr(self, 'can_view_related_record', None)
+        can_view = (lambda target: checker(request, target)) if checker else None
+        return tuple(labeled_column(field, FIELD_LABELS[field], can_view=can_view)
                      if isinstance(field, str) and field in FIELD_LABELS else field
                      for field in super().get_list_display(request))
 
@@ -259,7 +261,8 @@ class RelatedAdminMixin(StorePresentationMixin):
                 continue
             url = reverse(f'{self.admin_site.name}:{target._meta.app_label}_{target._meta.model_name}_change',
                           args=[target.pk])
-            links.append((url, admin_reference(target)))
+            links.append((url, admin_reference(
+                target, can_view=lambda related: self.can_view_related_record(request, related))))
         if not links:
             return 'Sin relaciones acreditadas o autorizadas'
         return format_html_join(', ', '<a href="{}">{}</a>', links)
@@ -274,7 +277,8 @@ def _related_display(field_name):
             request = getattr(obj, '_admin_relation_request', None)
             if not self.can_view_related_record(request, target):
                 return 'Detalle restringido por permisos'
-            return admin_reference(target)
+            return admin_reference(
+                target, can_view=lambda related: self.can_view_related_record(request, related))
         choice_display = getattr(obj, f'get_{field_name}_display', None)
         return choice_display() if callable(choice_display) else target
 
