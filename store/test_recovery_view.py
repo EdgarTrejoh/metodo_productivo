@@ -36,7 +36,8 @@ class RecoveryViewTests(SimpleTestCase):
         response = self.client.post(self.url, {'email': 'cliente@example.com'},
                                     HTTP_X_CSRFTOKEN=token)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Si existe una compra TEST vigente')
+        self.assertContains(response, 'Si hay compras elegibles')
+        self.assertNotContains(response, 'enviaremos un enlace nuevo')
         recover.assert_called_once_with('cliente@example.com', '127.0.0.1')
 
     @patch('store.views.recover_email')
@@ -45,7 +46,7 @@ class RecoveryViewTests(SimpleTestCase):
         response = self.client.post(self.url, {'email': 'correo-invalido'},
                                     HTTP_X_CSRFTOKEN=token)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Si existe una compra TEST vigente')
+        self.assertContains(response, 'Si hay compras elegibles')
         self.assertNotContains(response, 'correo-invalido')
         recover.assert_not_called()
 

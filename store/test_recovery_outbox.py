@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import start_checkout
+from store.commercial_reference import format_commercial_reference
 from store.delivery_services import (
     AccessDenied, DownloadCounts, _recovery_remaining, _token, begin_download, completed_count,
     drain_recovery_outbox, download_counts, ensure_access, recover_email,
@@ -213,7 +214,8 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('Recuperación', mail.outbox[0].subject)
         self.assertIn('Descargas restantes: 2', mail.outbox[0].body)
-        self.assertIn(str(right.order.public_id), mail.outbox[0].body)
+        self.assertIn(format_commercial_reference(right.order.public_id), mail.outbox[0].body)
+        self.assertNotIn(str(right.order.public_id), mail.outbox[0].body)
         self.assertEqual((right.expires_at, right.download_limit, right.file_version_id,
                           right.file_sha256, right.successful_downloads), baseline)
         self.assertEqual(completed_count(access), 1)
@@ -222,6 +224,32 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertEqual(resolve_access(access.public_id, _token(access)).pk, access.pk)
         self.assertFalse(send_delivery_notice(access))
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_access_summary_and_initial_notice_use_same_reference_without_get_consumption(self):
+        access, _ = self.make_access()
+        right = access.entitlement
+        reference = format_commercial_reference(right.order.public_id)
+        self.assertTrue(send_delivery_notice(access))
+        self.assertIn(reference, mail.outbox[0].body)
+        self.assertIn(right.order.product_version_snapshot, mail.outbox[0].body)
+        self.assertIn('Descargas restantes: 3', mail.outbox[0].body)
+        url = reverse('store_access', args=[access.public_id, _token(access)])
+        page = self.client.get(url)
+        self.assertContains(page, reference)
+        self.assertContains(page, right.order.product_name_snapshot)
+        self.assertContains(page, right.order.product_version_snapshot)
+        self.assertContains(page, 'Descargas restantes:')
+        self.assertEqual(completed_count(access), 0)
+        self.complete(access, 3)
+        exhausted = self.client.get(url)
+        self.assertContains(exhausted, 'La cuota de descargas')
+        self.assertNotContains(exhausted, 'Descargar archivo adquirido')
+        self.assertEqual(completed_count(access), 3)
+        with patch('store.delivery_services.timezone.now', return_value=right.expires_at):
+            expired = self.client.get(url)
+        self.assertEqual(expired.status_code, 403)
+        self.assertContains(expired, 'La vigencia del acceso concluyó', status_code=403)
+        self.assertNotContains(expired, reference, status_code=403)
 
     def test_pre_0021_recovered_notice_keeps_existing_retry_path(self):
         access, _ = self.make_access()
@@ -248,7 +276,7 @@ class RecoveryOutboxTests(TransactionTestCase):
         body = mail.outbox[0].body
         self.assertEqual(body.count('Acceso: '), 3)
         for access in (first, second, third):
-            self.assertIn(str(access.entitlement.order.public_id), body)
+            self.assertIn(format_commercial_reference(access.entitlement.order.public_id), body)
             self.assertIn(str(access.public_id), body)
             access.refresh_from_db()
             self.assertEqual((access.token_generation, access.emailed_generation), (2, 2))

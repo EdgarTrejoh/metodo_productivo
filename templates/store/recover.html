@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Recuperar acceso | Método Productivo{% endblock %}
 {% block content %}<section class="interior-main"><h1>Recuperar acceso</h1>
-{% if sent %}<p>Si existe una compra TEST vigente para ese correo, enviaremos un enlace nuevo. Consulta el buzón de desarrollo.</p>
+{% if sent %}<p>Si hay compras elegibles asociadas al correo indicado, prepararemos sus accesos para envío. Consulta el buzón de desarrollo más adelante. La recuperación no restablece cuotas ni amplía vigencias.</p>
 {% else %}<p>Indica el correo usado al comprar.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button class="button" type="submit">Solicitar enlace</button></form>{% endif %}
 </section>{% endblock %}

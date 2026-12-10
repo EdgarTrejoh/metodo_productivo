@@ -1,7 +1,12 @@
 {% extends 'base.html' %}
 {% block title %}Acceso digital | Método Productivo{% endblock %}
 {% block content %}<section class="interior-main"><h1>Acceso a tu producto digital</h1>
-{% if error %}<p role="alert">{{ error }}</p><a href="{% url 'store_recover' %}">Solicitar un enlace nuevo</a>
-{% else %}<p>{{ access_record.entitlement.order.product_name_snapshot }}</p><p>Válido hasta {{ access_record.entitlement.expires_at|date:'d/m/Y H:i' }}. Descargas restantes: {{ remaining }}.</p>
+{% if error %}<p role="alert">{{ error }}</p><p>La recuperación conserva la vigencia y la cuota originales.</p><a href="{% url 'store_recover' %}">Recuperar una compra</a>
+{% else %}<p><strong>Producto:</strong> {{ access_record.entitlement.order.product_name_snapshot }}</p>
+<p><strong>Versión adquirida:</strong> {{ access_record.entitlement.order.product_version_snapshot }}</p>
+<p><strong>Referencia comercial:</strong> {{ commercial_reference }}</p>
+<p><strong>Vigencia:</strong> hasta {{ access_record.entitlement.expires_at|date:'d/m/Y H:i' }}</p>
+<p><strong>Descargas restantes:</strong> {{ remaining }}</p>
 {% if remaining %}<form method="post" action="{% url 'store_download' access_record.public_id token %}">{% csrf_token %}<button class="button" type="submit">Descargar archivo adquirido</button></form>{% endif %}
+{% if not remaining %}<p>La cuota de descargas de esta compra se agotó. Otro enlace no restablece la cuota ni amplía la vigencia.</p>{% endif %}
 <p><a href="{% url 'store_recover' %}">Recuperar acceso</a></p>{% endif %}</section>{% endblock %}

@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
 from store.file_versions import FileVersionError, LocalVersionStorage, verify_file_version
+from store.commercial_reference import format_commercial_reference
 from store.models import (DeliveryAccess, DeliveryDownloadAttempt, DeliveryEntitlement,
                           DeliveryRecoveryItem, DeliveryRecoveryRequest, Order,
                           ProductFileVersion)
@@ -83,9 +84,14 @@ def send_delivery_notice(access):
             return False
         if access.entitlement.status != DeliveryEntitlement.Status.ACTIVE:
             return False
-        body = (f'Tu compra TEST de {access.entitlement.order.product_name_snapshot} fue confirmada.\n\n'
+        right = access.entitlement
+        order = right.order
+        body = (f'Tu compra TEST de {order.product_name_snapshot} fue confirmada.\n'
+                f'Versión adquirida: {order.product_version_snapshot}\n'
+                f'Referencia de compra: {format_commercial_reference(order.public_id)}\n\n'
                 f'Accede a tu archivo privado: {_link(access)}\n\n'
-                'El acceso vence 14 días después del pago y admite tres descargas completas.\n'
+                f'Vencimiento: {timezone.localtime(right.expires_at):%Y-%m-%d %H:%M %Z}\n'
+                f'Descargas restantes: {max(0, right.download_limit - completed_count(access))}\n'
                 'Si necesitas un enlace nuevo, usa la recuperación de acceso en el portal.\n')
         send_mail('Acceso a tu producto digital | Método Productivo', body,
                   settings.DEFAULT_FROM_EMAIL, [access.email], fail_silently=False)
@@ -105,8 +111,10 @@ def resolve_access(public_id, token):
     if not access or not hmac.compare_digest(token, _token(access)):
         raise AccessDenied('Enlace inválido o reemplazado.')
     entitlement = access.entitlement
-    if entitlement.status != DeliveryEntitlement.Status.ACTIVE or entitlement.expires_at <= timezone.now():
-        raise AccessDenied('El acceso ya no está vigente.')
+    if entitlement.status != DeliveryEntitlement.Status.ACTIVE:
+        raise AccessDenied('El acceso no está disponible.')
+    if entitlement.expires_at <= timezone.now():
+        raise AccessDenied('La vigencia del acceso concluyó.')
     if entitlement.order.state != Order.State.PAID or entitlement.environment != 'test':
         raise AccessDenied('La compra no tiene confirmación TEST vigente.')
     return access
@@ -287,7 +295,8 @@ def send_recovery_notice(batch_id):
             if remaining <= 0:
                 continue
             lines.extend(('', f'Producto: {right.order.product_name_snapshot}',
-                f'Referencia de compra: {right.order.public_id}',
+                f'Versión adquirida: {right.order.product_version_snapshot}',
+                f'Referencia de compra: {format_commercial_reference(right.order.public_id)}',
                 f'Vencimiento: {timezone.localtime(right.expires_at):%Y-%m-%d %H:%M %Z}',
                 f'Descargas restantes: {remaining}', f'Acceso: {_link(access)}'))
             sent_access_ids.append(access.pk)

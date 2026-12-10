@@ -324,7 +324,9 @@ def access(request, access_id, token):
         return render(request, 'store/access.html', {'error': str(exc)}, status=403)
     remaining = max(0, access_record.entitlement.download_limit - completed_count(access_record))
     return render(request, 'store/access.html', {'access_record': access_record,
-        'token': token, 'remaining': remaining})
+        'token': token, 'remaining': remaining,
+        'commercial_reference': format_commercial_reference(
+            access_record.entitlement.order.public_id)})
 
 
 def download(request, access_id, token):
