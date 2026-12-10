@@ -19,6 +19,8 @@ from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .commercial_reference import format_commercial_reference, parse_commercial_reference
 from .admin_display import monetary_amount, recorded_environment
+from .admin_presentation import (FIELD_LABELS, MODEL_LABELS, admin_reference,
+                                 labeled_column, labeled_filter)
 from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
     DeliveryEntitlement, DeliveryRecoveryItem, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
@@ -48,7 +50,36 @@ class DigitalProductAdminForm(forms.ModelForm):
         return uploaded
 
 
-class DigitalProductAdmin(admin.ModelAdmin):
+class StorePresentationMixin:
+    def get_list_display(self, request):
+        return tuple(labeled_column(field, FIELD_LABELS[field])
+                     if isinstance(field, str) and field in FIELD_LABELS else field
+                     for field in super().get_list_display(request))
+
+    def get_list_filter(self, request):
+        return tuple(labeled_filter(self.model, field, FIELD_LABELS[field])
+                     if isinstance(field, str) and field in FIELD_LABELS else field
+                     for field in super().get_list_filter(request))
+
+    def changelist_view(self, request, extra_context=None):
+        title = MODEL_LABELS[self.model][1]
+        return super().changelist_view(request, {**(extra_context or {}), 'title': title})
+
+    def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
+        singular = MODEL_LABELS[self.model][0]
+        title = f'Detalle de {singular.lower()}' if object_id else f'Añadir {singular.lower()}'
+        return super().changeform_view(
+            request, object_id, form_url, {**(extra_context or {}), 'title': title})
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        for field_name, field in form.base_fields.items():
+            if field_name in FIELD_LABELS:
+                field.label = FIELD_LABELS[field_name]
+        return form
+
+
+class DigitalProductAdmin(StorePresentationMixin, admin.ModelAdmin):
     form = DigitalProductAdminForm
     change_form_template = 'admin/store/digitalproduct/change_form.html'
     list_display = ('name', 'version', 'price', 'currency', 'product_environment',
@@ -123,7 +154,9 @@ class DigitalProductAdmin(admin.ModelAdmin):
                 self.message_user(request, f'{product.name}: precio TEST verificado.', messages.SUCCESS)
 
 
-class RelatedAdminMixin:
+class RelatedAdminMixin(StorePresentationMixin):
+    presentation_fields = set(FIELD_LABELS)
+
     def can_view_related_record(self, request, target):
         if request is None or target is None:
             return False
@@ -140,7 +173,35 @@ class RelatedAdminMixin:
 
     def get_readonly_fields(self, request, obj=None):
         fields = super().get_readonly_fields(request, obj)
-        return tuple(fields) + (('related_records',) if obj is not None else ())
+        if obj is None:
+            return tuple(fields)
+        labeled = tuple(f'admin_{field.name}' for field in self.model._meta.fields
+                        if field.name in self.presentation_fields)
+        return tuple(fields) + ('related_records',) + labeled
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None:
+            return fieldsets
+        seen = set()
+        result = []
+        for title, options in fieldsets:
+            visible = []
+            for field in options.get('fields', ()):
+                if isinstance(field, (tuple, list)):
+                    mapped = tuple(f'admin_{item}' if item in self.presentation_fields else item
+                                   for item in field)
+                    mapped = tuple(item for item in mapped if item not in seen)
+                    seen.update(mapped)
+                    if mapped:
+                        visible.append(mapped)
+                else:
+                    mapped = f'admin_{field}' if field in self.presentation_fields else field
+                    if mapped not in seen:
+                        visible.append(mapped)
+                        seen.add(mapped)
+            result.append((title, {**options, 'fields': tuple(visible)}))
+        return tuple(result)
 
     @admin.display(description='Registros relacionados')
     def related_records(self, obj):
@@ -196,13 +257,34 @@ class RelatedAdminMixin:
         for target in targets:
             if not self.can_view_related_record(request, target):
                 continue
-            name = target._meta.verbose_name.title()
             url = reverse(f'{self.admin_site.name}:{target._meta.app_label}_{target._meta.model_name}_change',
                           args=[target.pk])
-            links.append((url, name, target.pk))
+            links.append((url, admin_reference(target)))
         if not links:
             return 'Sin relaciones acreditadas o autorizadas'
-        return format_html_join(', ', '<a href="{}">{} #{}</a>', links)
+        return format_html_join(', ', '<a href="{}">{}</a>', links)
+
+
+def _related_display(field_name):
+    def display(self, obj):
+        target = getattr(obj, field_name)
+        if target is None:
+            return '—'
+        if hasattr(target, '_meta'):
+            request = getattr(obj, '_admin_relation_request', None)
+            if not self.can_view_related_record(request, target):
+                return 'Detalle restringido por permisos'
+            return admin_reference(target)
+        choice_display = getattr(obj, f'get_{field_name}_display', None)
+        return choice_display() if callable(choice_display) else target
+
+    display.__name__ = f'admin_{field_name}'
+    display.short_description = FIELD_LABELS.get(field_name, field_name.replace('_', ' ').capitalize())
+    return display
+
+
+for _presentation_field in RelatedAdminMixin.presentation_fields:
+    setattr(RelatedAdminMixin, f'admin_{_presentation_field}', _related_display(_presentation_field))
 
 
 class StoreReadOnlyAdmin(RelatedAdminMixin, admin.ModelAdmin):
@@ -408,9 +490,8 @@ class FinancialInvestigationAdmin(RelatedAdminMixin, admin.ModelAdmin):
                        'result_verification')
 
     def get_readonly_fields(self, request, obj=None):
-        if obj is None:
-            return tuple(field for field in self.readonly_fields if field != 'request_key')
-        return self.readonly_fields + ('related_records',)
+        fields = super().get_readonly_fields(request, obj)
+        return tuple(field for field in fields if obj is not None or field != 'request_key')
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(

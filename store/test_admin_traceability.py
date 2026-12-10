@@ -12,6 +12,7 @@ from django.utils import timezone
 from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from store.commercial_reference import format_commercial_reference
 from store.models import (CheckoutRequest, Order, PaymentAttempt,
                           PaymentProviderEvent)
 from store.order_services import prepare_payment_attempt
@@ -75,6 +76,33 @@ class AdminTraceabilityTests(TestCase):
                               args=[self.attempt.pk])
         self.assertNotContains(response, attempt_url)
         self.assertEqual(self.client.get(attempt_url).status_code, 403)
+
+    def test_store_admin_uses_spanish_labels_and_commercial_references(self):
+        self.login()
+        reference = format_commercial_reference(self.order.public_id)
+        app = self.client.get(reverse('otpadmin:app_list', args=['store']))
+        self.assertContains(app, 'Compras')
+        self.assertContains(app, 'Intentos de pago')
+        order_list = self.client.get(reverse('otpadmin:store_order_changelist'))
+        self.assertContains(order_list, 'UUID técnico')
+        self.assertContains(order_list, 'Ambiente persistido')
+        self.assertContains(order_list, 'Estado')
+        self.assertEqual([spec.title for spec in order_list.context['cl'].filter_specs],
+                         ['Estado', 'Ambiente persistido', 'Moneda', 'Creado el'])
+        attempt_list = self.client.get(reverse('otpadmin:store_paymentattempt_changelist'))
+        self.assertContains(attempt_list, f'Compra {reference}')
+        self.assertNotContains(attempt_list, f'Order object ({self.order.pk})')
+        attempt_detail = self.client.get(reverse('otpadmin:store_paymentattempt_change',
+                                                 args=[self.attempt.pk]))
+        self.assertContains(attempt_detail, f'Compra {reference}')
+        self.assertContains(attempt_detail, 'Número de intento')
+        self.assertContains(attempt_detail, 'Cuenta del proveedor')
+        self.assertNotContains(attempt_detail, f'Order object ({self.order.pk})')
+        checkout_detail = self.client.get(reverse('otpadmin:store_checkoutrequest_change',
+                                                  args=[self.checkout.pk]))
+        self.assertContains(checkout_detail, f'Intento #{self.attempt.pk}')
+        self.assertContains(checkout_detail, 'Estado')
+        self.assertEqual(reverse('otpadmin:store_order_changelist'), '/backoffice/store/order/')
 
     def test_unsupported_uncorrelated_event_keeps_original_state_and_no_order_link(self):
         event = PaymentProviderEvent.objects.create(

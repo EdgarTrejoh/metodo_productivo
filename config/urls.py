@@ -27,6 +27,7 @@ from store.models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAcce
     FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
 from store import views as store_views
+from store.admin_presentation import MODEL_LABELS
 from django.contrib import admin
 from django.views.generic import RedirectView
 
@@ -46,6 +47,11 @@ class GroupedOTPAdminSite(OTPAdminSite):
 
     def get_app_list(self, request, app_label=None):
         apps = super().get_app_list(request, app_label)
+        for app in apps:
+            if app['app_label'] == 'store':
+                app['models'] = [{**model, 'name': MODEL_LABELS[model['model']][1]}
+                                 if model['model'] in MODEL_LABELS else model
+                                 for model in app['models']]
         if app_label is not None:
             return apps
         result = []
