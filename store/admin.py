@@ -20,7 +20,7 @@ from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .commercial_reference import format_commercial_reference, parse_commercial_reference
 from .admin_display import monetary_amount, recorded_environment
 from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
-    DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
+    DeliveryEntitlement, DeliveryRecoveryItem, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
     Order, PaymentAttempt, PaymentProviderEvent)
 
@@ -148,6 +148,9 @@ class RelatedAdminMixin:
             targets += list(FinancialInvestigation.objects.filter(order=obj).order_by('pk'))
             targets += list(CheckoutClosureEvidence.objects.filter(order=obj).order_by('pk'))
             targets += list(DeliveryEntitlement.objects.filter(order=obj).order_by('pk'))
+            targets += list(DeliveryAccess.objects.filter(entitlement__order=obj).order_by('pk'))
+            targets += list(DeliveryRecoveryRequest.objects.filter(
+                items__access__entitlement__order=obj).distinct().order_by('pk'))
         elif isinstance(obj, PaymentAttempt):
             targets = [obj.order]
             targets += list(CheckoutRequest.objects.filter(attempt=obj))
@@ -170,6 +173,17 @@ class RelatedAdminMixin:
             targets = [obj.order, obj.attempt, obj.checkout_request]
         elif isinstance(obj, DeliveryEntitlement):
             targets = [obj.order, obj.source_attempt]
+            targets += list(DeliveryAccess.objects.filter(entitlement=obj))
+        elif isinstance(obj, DeliveryAccess):
+            targets = [obj.entitlement, obj.entitlement.order]
+            targets += list(DeliveryDownloadAttempt.objects.filter(access=obj).order_by('pk'))
+            targets += list(DeliveryRecoveryRequest.objects.filter(items__access=obj)
+                            .distinct().order_by('pk'))
+        elif isinstance(obj, DeliveryDownloadAttempt):
+            targets = [obj.access, obj.access.entitlement, obj.access.entitlement.order]
+        elif isinstance(obj, DeliveryRecoveryRequest):
+            targets = list(DeliveryAccess.objects.filter(recovery_items__request=obj)
+                           .order_by('pk'))
         links = []
         for target in targets:
             model_admin = self.admin_site._registry.get(type(target))
@@ -481,17 +495,20 @@ class FinancialInvestigationObservationAdmin(StoreReadOnlyAdmin):
 
 
 class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
-    list_display = ('order', 'persisted_status', 'operational_availability', 'original_download_limit',
+    list_display = ('order_reference', 'product_snapshot', 'persisted_status', 'operational_availability', 'original_download_limit',
                     'completed_downloads', 'remaining_downloads', 'paid_at', 'expires_at')
     list_filter = ('status', 'environment', 'expires_at')
     search_fields = ('order__buyer_email', 'order__product_name_snapshot')
-    readonly_fields = ('persisted_status', 'operational_availability',
-                       'original_download_limit', 'completed_downloads', 'remaining_downloads')
+    readonly_fields = ('order_reference', 'product_snapshot', 'persisted_status',
+                       'operational_availability', 'original_download_limit',
+                       'completed_downloads', 'remaining_downloads',
+                       'access_generations', 'download_history')
     fields = ('order', 'source_attempt', 'grant_correlation_id', 'environment',
+              'order_reference', 'product_snapshot',
               'persisted_status', 'operational_availability', 'paid_at', 'expires_at',
               'original_download_limit', 'completed_downloads', 'remaining_downloads',
-              'file_object_identifier', 'file_version_id', 'file_sha256',
-              'file_size_bytes', 'suspended_at', 'revoked_at',
+              'access_generations', 'download_history',
+              'file_version_id', 'file_size_bytes', 'suspended_at', 'revoked_at',
               'status_reason_code', 'created_at', 'updated_at', 'related_records')
 
     def get_queryset(self, request):
@@ -517,6 +534,45 @@ class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
                 completed=getattr(obj, '_completed_downloads', None),
                 reserved=getattr(obj, '_active_reservations', None)) if access else None)
         return obj._admin_download_usage
+
+    @admin.display(description='Referencia comercial')
+    def order_reference(self, obj):
+        return format_commercial_reference(obj.order.public_id)
+
+    @admin.display(description='Producto y versión adquiridos')
+    def product_snapshot(self, obj):
+        return f'{obj.order.product_name_snapshot} · {obj.order.product_version_snapshot}'
+
+    @admin.display(description='Acceso y generaciones')
+    def access_generations(self, obj):
+        request = getattr(obj, '_admin_relation_request', None)
+        access_admin = self.admin_site._registry.get(DeliveryAccess)
+        if request is None or access_admin is None or not access_admin.has_view_or_change_permission(request):
+            return 'Detalle restringido por permisos'
+        try:
+            access = obj.browser_access
+        except DeliveryAccess.DoesNotExist:
+            return 'Sin acceso registrado'
+        return (f'Generación actual: {access.token_generation}; '
+                f'última generación avisada: {access.emailed_generation}')
+
+    @admin.display(description='Historial de descargas')
+    def download_history(self, obj):
+        request = getattr(obj, '_admin_relation_request', None)
+        attempt_admin = self.admin_site._registry.get(DeliveryDownloadAttempt)
+        if request is None or attempt_admin is None or not attempt_admin.has_view_or_change_permission(request):
+            return 'Detalle restringido por permisos'
+        try:
+            access = obj.browser_access
+        except DeliveryAccess.DoesNotExist:
+            return 'Sin intentos de descarga'
+        attempts = list(attempt_admin.get_queryset(request).filter(access=access)
+                        .order_by('started_at', 'pk'))
+        if not attempts:
+            return 'Sin intentos de descarga'
+        return format_html_join('<br>', '#{} · {} · inicio {} · fin {}', (
+            (attempt.pk, attempt.get_state_display(), attempt.started_at,
+             attempt.finished_at or 'pendiente') for attempt in attempts))
 
     @admin.display(description='Estado del derecho')
     def persisted_status(self, obj):
@@ -551,17 +607,57 @@ class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
 
 
 class DeliveryAccessAdmin(StoreReadOnlyAdmin):
-    list_display = ('public_id', 'email', 'token_generation', 'emailed_generation', 'last_emailed_at')
+    list_display = ('entitlement', 'token_generation', 'emailed_generation', 'last_emailed_at')
     list_filter = ('created_at', 'last_emailed_at')
     search_fields = ('email', 'public_id')
+    fields = ('entitlement', 'token_generation', 'emailed_generation',
+              'created_at', 'last_emailed_at', 'related_records')
 
 
 class DeliveryDownloadAttemptAdmin(StoreReadOnlyAdmin):
-    list_display = ('access', 'state', 'started_at', 'finished_at')
+    list_display = ('order_reference', 'state', 'started_at', 'finished_at')
     list_filter = ('state', 'started_at')
     search_fields = ('access__email',)
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('access__entitlement__order')
+
+    @admin.display(description='Compra')
+    def order_reference(self, obj):
+        return format_commercial_reference(obj.access.entitlement.order.public_id)
+
 
 class DeliveryRecoveryRequestAdmin(StoreReadOnlyAdmin):
-    list_display = ('created_at', 'accepted')
-    list_filter = ('accepted', 'created_at')
+    list_display = ('created_at', 'accepted', 'delivery_state', 'send_attempts',
+                    'last_attempt_at', 'last_result_code', 'sent_at')
+    list_filter = ('accepted', 'delivery_state', 'created_at')
+    readonly_fields = ('recovery_items',)
+    fields = ('created_at', 'accepted', 'delivery_state', 'send_attempts',
+              'last_attempt_at', 'last_result_code', 'sent_at',
+              'recovery_items', 'related_records')
+
+    @admin.display(description='Compras y generaciones incluidas')
+    def recovery_items(self, obj):
+        request = getattr(obj, '_admin_relation_request', None)
+        access_admin = self.admin_site._registry.get(DeliveryAccess)
+        order_admin = self.admin_site._registry.get(Order)
+        if (request is None or access_admin is None or order_admin is None
+                or not access_admin.has_view_or_change_permission(request)
+                or not order_admin.has_view_or_change_permission(request)):
+            return 'Detalle restringido por permisos'
+        allowed = access_admin.get_queryset(request)
+        allowed_orders = order_admin.get_queryset(request)
+        items = list(DeliveryRecoveryItem.objects.filter(request=obj)
+                     .select_related('access__entitlement__order').order_by('pk'))
+        lines = []
+        for item in items:
+            if (not allowed.filter(pk=item.access_id).exists()
+                    or not allowed_orders.filter(pk=item.access.entitlement.order_id).exists()):
+                continue
+            order = item.access.entitlement.order
+            lines.append((format_commercial_reference(order.public_id),
+                          order.product_name_snapshot, order.product_version_snapshot,
+                          item.generation))
+        if not lines:
+            return 'Sin compras incluidas o autorizadas'
+        return format_html_join('<br>', '{} · {} · versión {} · generación {}', lines)

@@ -13,6 +13,8 @@ from unittest.mock import patch
 import psycopg
 from psycopg import sql
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core import mail
 from django.core.mail import get_connection
 from django.core.management import call_command
@@ -20,6 +22,8 @@ from django.db import connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django_otp import DEVICE_ID_SESSION_KEY
+from django_otp.plugins.otp_totp.models import TOTPDevice
 from django.utils import timezone
 
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
@@ -224,6 +228,68 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertEqual(resolve_access(access.public_id, _token(access)).pk, access.pk)
         self.assertFalse(send_delivery_notice(access))
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_admin_history_is_read_only_and_respects_permissions(self):
+        access, _ = self.make_access()
+        right = access.entitlement
+        self.complete(access, 1)
+        DeliveryDownloadAttempt.objects.create(access=access,
+            state=DeliveryDownloadAttempt.State.INTERRUPTED,
+            finished_at=timezone.now())
+        self.assertTrue(recover_email(self.email, 'admin-history'))
+        self.assertEqual(drain_recovery_outbox(), 1)
+        batch = self.latest_batch()
+        access.refresh_from_db()
+        before = (right.download_limit, right.expires_at,
+                  access.token_generation, completed_count(access), batch.send_attempts)
+        user = get_user_model().objects.create_superuser(
+            username=f'history-{uuid.uuid4().hex}', email='admin@example.invalid',
+            password='test-only')
+        self.client.force_login(user)
+        device = TOTPDevice.objects.create(user=user, name='history', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        right_page = self.client.get(reverse('otpadmin:store_deliveryentitlement_change',
+                                             args=[right.pk]))
+        self.assertContains(right_page, format_commercial_reference(right.order.public_id))
+        self.assertContains(right_page, 'Descarga completada')
+        self.assertContains(right_page, 'Descarga interrumpida')
+        self.assertContains(right_page, 'Generación actual: 2')
+        self.assertContains(right_page, 'Descargas restantes')
+        batch_page = self.client.get(reverse('otpadmin:store_deliveryrecoveryrequest_change',
+                                             args=[batch.pk]))
+        self.assertContains(batch_page, format_commercial_reference(right.order.public_id))
+        self.assertContains(batch_page, 'generación 2')
+        self.assertContains(batch_page, 'Enviado')
+        for page in (right_page, batch_page):
+            self.assertNotContains(page, _token(access))
+            self.assertNotContains(page, batch.email_sha256)
+            self.assertNotContains(page, batch.source_sha256)
+        right.refresh_from_db()
+        access.refresh_from_db()
+        batch.refresh_from_db()
+        self.assertEqual((right.download_limit, right.expires_at,
+                          access.token_generation, completed_count(access), batch.send_attempts),
+                         before)
+        limited = get_user_model().objects.create_user(
+            username=f'limited-{uuid.uuid4().hex}', is_staff=True, password='test-only')
+        limited.user_permissions.add(Permission.objects.get(
+            content_type__app_label='store', codename='view_deliveryentitlement'))
+        self.client.force_login(limited)
+        device = TOTPDevice.objects.create(user=limited, name='limited', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        limited_page = self.client.get(reverse('otpadmin:store_deliveryentitlement_change',
+                                               args=[right.pk]))
+        self.assertContains(limited_page, 'Detalle restringido por permisos')
+        self.assertNotContains(limited_page, 'Descarga completada')
+        self.assertNotContains(limited_page, 'Generación actual: 2')
+        self.assertEqual(self.client.get(reverse(
+            'otpadmin:store_deliverydownloadattempt_changelist')).status_code, 403)
+        self.assertEqual(self.client.get(reverse(
+            'otpadmin:store_deliveryrecoveryrequest_change', args=[batch.pk])).status_code, 403)
 
     def test_access_summary_and_initial_notice_use_same_reference_without_get_consumption(self):
         access, _ = self.make_access()
