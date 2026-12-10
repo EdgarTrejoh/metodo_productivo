@@ -124,6 +124,14 @@ class DigitalProductAdmin(admin.ModelAdmin):
 
 
 class RelatedAdminMixin:
+    def can_view_related_record(self, request, target):
+        if request is None or target is None:
+            return False
+        model_admin = self.admin_site._registry.get(type(target))
+        return (model_admin is not None
+                and model_admin.has_view_or_change_permission(request, target)
+                and model_admin.get_queryset(request).filter(pk=target.pk).exists())
+
     def get_object(self, request, object_id, from_field=None):
         obj = super().get_object(request, object_id, from_field)
         if obj is not None:
@@ -186,9 +194,7 @@ class RelatedAdminMixin:
                            .order_by('pk'))
         links = []
         for target in targets:
-            model_admin = self.admin_site._registry.get(type(target))
-            if (model_admin is None or not model_admin.has_view_or_change_permission(request, target)
-                    or not model_admin.get_queryset(request).filter(pk=target.pk).exists()):
+            if not self.can_view_related_record(request, target):
                 continue
             name = target._meta.verbose_name.title()
             url = reverse(f'{self.admin_site.name}:{target._meta.app_label}_{target._meta.model_name}_change',
@@ -546,13 +552,14 @@ class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
     @admin.display(description='Acceso y generaciones')
     def access_generations(self, obj):
         request = getattr(obj, '_admin_relation_request', None)
-        access_admin = self.admin_site._registry.get(DeliveryAccess)
-        if request is None or access_admin is None or not access_admin.has_view_or_change_permission(request):
+        if request is None or not self.can_view_related_record(request, obj.order):
             return 'Detalle restringido por permisos'
         try:
             access = obj.browser_access
         except DeliveryAccess.DoesNotExist:
             return 'Sin acceso registrado'
+        if not self.can_view_related_record(request, access):
+            return 'Detalle restringido por permisos'
         return (f'Generación actual: {access.token_generation}; '
                 f'última generación avisada: {access.emailed_generation}')
 
@@ -560,14 +567,19 @@ class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
     def download_history(self, obj):
         request = getattr(obj, '_admin_relation_request', None)
         attempt_admin = self.admin_site._registry.get(DeliveryDownloadAttempt)
-        if request is None or attempt_admin is None or not attempt_admin.has_view_or_change_permission(request):
+        if (request is None or attempt_admin is None
+                or not self.can_view_related_record(request, obj.order)):
             return 'Detalle restringido por permisos'
         try:
             access = obj.browser_access
         except DeliveryAccess.DoesNotExist:
             return 'Sin intentos de descarga'
+        if not self.can_view_related_record(request, access):
+            return 'Detalle restringido por permisos'
         attempts = list(attempt_admin.get_queryset(request).filter(access=access)
                         .order_by('started_at', 'pk'))
+        attempts = [attempt for attempt in attempts
+                    if self.can_view_related_record(request, attempt)]
         if not attempts:
             return 'Sin intentos de descarga'
         return format_html_join('<br>', '#{} · {} · inicio {} · fin {}', (
@@ -639,20 +651,15 @@ class DeliveryRecoveryRequestAdmin(StoreReadOnlyAdmin):
     @admin.display(description='Compras y generaciones incluidas')
     def recovery_items(self, obj):
         request = getattr(obj, '_admin_relation_request', None)
-        access_admin = self.admin_site._registry.get(DeliveryAccess)
-        order_admin = self.admin_site._registry.get(Order)
-        if (request is None or access_admin is None or order_admin is None
-                or not access_admin.has_view_or_change_permission(request)
-                or not order_admin.has_view_or_change_permission(request)):
+        if request is None:
             return 'Detalle restringido por permisos'
-        allowed = access_admin.get_queryset(request)
-        allowed_orders = order_admin.get_queryset(request)
         items = list(DeliveryRecoveryItem.objects.filter(request=obj)
                      .select_related('access__entitlement__order').order_by('pk'))
         lines = []
         for item in items:
-            if (not allowed.filter(pk=item.access_id).exists()
-                    or not allowed_orders.filter(pk=item.access.entitlement.order_id).exists()):
+            if (not self.can_view_related_record(request, item.access)
+                    or not self.can_view_related_record(request, item.access.entitlement)
+                    or not self.can_view_related_record(request, item.access.entitlement.order)):
                 continue
             order = item.access.entitlement.order
             lines.append((format_commercial_reference(order.public_id),

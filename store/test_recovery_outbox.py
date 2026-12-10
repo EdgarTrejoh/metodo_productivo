@@ -26,6 +26,7 @@ from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from django.utils import timezone
 
+from config.urls import site as otp_admin_site
 from store.checkout_provider import PriceQuote, SimulatedCheckoutProvider
 from store.checkout_services import start_checkout
 from store.commercial_reference import format_commercial_reference
@@ -290,6 +291,60 @@ class RecoveryOutboxTests(TransactionTestCase):
             'otpadmin:store_deliverydownloadattempt_changelist')).status_code, 403)
         self.assertEqual(self.client.get(reverse(
             'otpadmin:store_deliveryrecoveryrequest_change', args=[batch.pk])).status_code, 403)
+
+    def test_admin_related_history_excludes_records_outside_object_permission_or_queryset(self):
+        access, _ = self.make_access()
+        right = access.entitlement
+        self.complete(access, 1)
+        hidden_attempt = DeliveryDownloadAttempt.objects.create(
+            access=access, state=DeliveryDownloadAttempt.State.INTERRUPTED,
+            finished_at=timezone.now())
+        self.assertTrue(recover_email(self.email, 'admin-related-scope'))
+        batch = self.latest_batch()
+        user = get_user_model().objects.create_superuser(
+            username=f'scoped-{uuid.uuid4().hex}', email='admin@example.invalid',
+            password='test-only')
+        self.client.force_login(user)
+        device = TOTPDevice.objects.create(user=user, name='scoped', confirmed=True)
+        session = self.client.session
+        session[DEVICE_ID_SESSION_KEY] = device.persistent_id
+        session.save()
+        right_url = reverse('otpadmin:store_deliveryentitlement_change', args=[right.pk])
+        batch_url = reverse('otpadmin:store_deliveryrecoveryrequest_change', args=[batch.pk])
+        access_admin = otp_admin_site._registry[DeliveryAccess]
+        attempt_admin = otp_admin_site._registry[DeliveryDownloadAttempt]
+        order_admin = otp_admin_site._registry[Order]
+
+        with patch.object(access_admin, 'has_view_or_change_permission', return_value=False):
+            page = self.client.get(right_url)
+            self.assertContains(page, 'Detalle restringido por permisos')
+            self.assertNotContains(page, 'Generación actual: 2')
+            self.assertNotContains(page, 'Descarga completada')
+            page = self.client.get(batch_url)
+            self.assertContains(page, 'Sin compras incluidas o autorizadas')
+            self.assertNotContains(page, format_commercial_reference(right.order.public_id))
+
+        with patch.object(access_admin, 'get_queryset', return_value=DeliveryAccess.objects.none()):
+            page = self.client.get(right_url)
+            self.assertNotContains(page, 'Generación actual: 2')
+            self.assertNotContains(page, 'Descarga completada')
+            page = self.client.get(batch_url)
+            self.assertNotContains(page, format_commercial_reference(right.order.public_id))
+
+        original_permission = attempt_admin.has_view_or_change_permission
+        with patch.object(attempt_admin, 'has_view_or_change_permission',
+                          side_effect=lambda request, obj=None: (
+                              obj is None or obj.pk != hidden_attempt.pk)
+                          and original_permission(request, obj)):
+            page = self.client.get(right_url)
+            self.assertContains(page, 'Descarga completada')
+            self.assertNotContains(page, 'Descarga interrumpida')
+            self.assertNotContains(page, f'#{hidden_attempt.pk} ·')
+
+        with patch.object(order_admin, 'has_view_or_change_permission', return_value=False):
+            page = self.client.get(batch_url)
+            self.assertContains(page, 'Sin compras incluidas o autorizadas')
+            self.assertNotContains(page, format_commercial_reference(right.order.public_id))
 
     def test_access_summary_and_initial_notice_use_same_reference_without_get_consumption(self):
         access, _ = self.make_access()
