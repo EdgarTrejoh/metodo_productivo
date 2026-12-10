@@ -359,7 +359,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-06 | BL-06 / P3 | Mejora documental | Homologación futura del plan sin borrar historia; D | Registrada |
 | OBS-07 | BL-05 / P2 | Mejora visual | Identidad del backoffice; M | Registrada |
 | OBS-08 | BL-05 / P2 | Mejora operativa | Idioma mixto en Admin; M | Registrada |
-| OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
+| OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | **Cerrada en BL-03A; aceptación funcional del promotor** |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | **Cerrada en BL-03A; presentación alternativa aceptada funcionalmente** |
 | OBS-12 | BL-01 / P0 | Defecto de experiencia e identidad corregido | Doble captura observada en la versión anterior; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
@@ -373,17 +373,17 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-20 | BL-03 / P1 | Mejora de experiencia | Confirmación de solicitud de recuperación; M | Cerrada; formulario en navegador y respuesta genérica en pruebas HTTP |
 | OBS-21 | BL-03 / P1 | Mejora de experiencia | Explicación del límite agotado; M | Cerrada; agotamiento en navegador y vencimiento en pruebas focalizadas |
 | OBS-22 | BL-01 / P0 | Recuperación consolidada y selectiva | Antes se reemitía enlace con cuota agotada, sin reponerla; M, C | **Cerrada en BL-01; aceptación local del promotor el 3 de diciembre y ratificación financiera de solo lectura** |
-| OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
-| OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
+| OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
+| OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
 | OBS-25 | BL-02 / P1 | Riesgo pendiente de verificar | Ciclo de pedidos abandonados o inciertos; M | Diseño BL-02B.1 documentado; implementación y decisión pendientes |
 | OBS-26 | BL-05 / P2 | Mejora operativa | Identificadores `Order object`; M | Registrada |
-| OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Registrada |
-| OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Registrada |
+| OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Implementada en BL-04B; pendiente de revisión y aceptación funcional |
+| OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Implementada en BL-04B; pendiente de revisión y aceptación funcional |
 | OBS-29 | BL-02 / P1 | Brecha operativa confirmada | Órdenes 5 y 6 en revisión; Admin de solo lectura, sin flujo de investigación | Investigada; diseño y autoridad pendientes |
 | OBS-30 | BL-01 / P0 | Representación derivada implementada | `ACTIVE` persistido con cuota agotada; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
 | OBS-31 | BL-04 / P2 | Mejora operativa | Historial administrativo de descargas; M | Registrada |
 | OBS-32 | BL-04 / P2 | Mejora operativa | Historial administrativo de recuperación; M | Registrada |
-| OBS-33 | BL-04 / P2 | Riesgo de clasificación pendiente | `unsupported_event` figura pendiente; M | Registrada |
+| OBS-33 | BL-04 / P2 | Riesgo de clasificación pendiente | `unsupported_event` figura pendiente; M | Explicación operativa implementada en BL-04B; pendiente de revisión y aceptación funcional |
 | OBS-34 | BL-02 / P1 | Procedencia sin acreditar | Eventos 19, 30, 36 y 38 reconsultados en Stripe TEST; sin vínculo exacto integrado | Investigada; correlación externa pendiente |
 
 **Relaciones sin fusionar IDs:** OBS-01/OBS-30/OBS-21 tratan el mismo saldo desde datos, Admin y comunicación pública; OBS-12/OBS-19/OBS-22 dependen de la identidad y la política de recuperación; OBS-02/OBS-29/OBS-34 comparten la operación de excepciones financieras; OBS-23/OBS-26/OBS-27/OBS-28/OBS-31 tratan legibilidad y navegación del Admin. Son dependencias de planificación, no diagnósticos de los otros bloques. Las actividades adicionales de aceptación enumeradas por el promotor se mantienen fuera de los 34 IDs.
@@ -598,3 +598,11 @@ OBS-23: `store/admin_display.py` usa `Decimal` y la precisión configurada por m
 OBS-24: la cabecera del Admin distingue `DJANGO_ENV` de la habilitación Stripe TEST actual. Los listados muestran el ambiente persistido de producto, orden, intento, solicitud Checkout, evento, verificación, evidencia de cierre e investigación; valores ausentes o no reconocidos se presentan como «Sin evidencia». LIVE es sólo una etiqueta de hechos persistidos, sin habilitar el adaptador LIVE. Los filtros existentes se conservaron.
 
 Las pruebas PostgreSQL focalizadas y dependencias directas aprobaron **9/9**, salida 0, incluida navegación OTP a los trece listados de tienda, visibilidad limitada por permisos, conversión exacta, ordenamiento numérico, valores TEST/LIVE y preservación de importes. Evidencia `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL04A_FINAL_2026-12-10.txt`, SHA-256 `1AC7EA16CA21B28AAB57D7A1EED4750FB9E5D8158D44F743FA600C65609E6DA8`. OBS-09, OBS-23 y OBS-24 quedan implementadas, pendientes de revisión independiente y aceptación del promotor. OBS-15 y las reservas BL-02 permanecen abiertas; BL-04B/BL-04C no se iniciaron.
+
+### Cierre BL-04A e implementación BL-04B (10 de diciembre de 2026)
+
+El promotor aceptó tras revisión independiente V2 y comprobación en navegador la cabecera de ambiente operativo, importes, ambiente persistido y filtros (OBS-23 y OBS-24). La agrupación completa de los trece modelos, acceso OTP y columna de importe/ambiente en intentos se acreditaron mediante `AdministrativeGroupingTests` y `AdministrativeFormatTests` en PostgreSQL aislado (9/9, evidencia y hash anteriores). Se cierran OBS-09, OBS-23 y OBS-24 en su alcance funcional; no se declaró aceptación estética.
+
+OBS-27: `OrderAdmin.fieldsets` separa identificación, snapshot comercial, importe y ambiente, estado/fechas y seguimiento. La referencia comercial y UUID técnico, hechos ausentes y relaciones aparecen sin cambiar registros. OBS-28: `RelatedAdminMixin` presenta sólo vínculos derivados de ForeignKey/OneToOne persistidos entre orden, intento, CheckoutRequest, evento, verificación, investigación, evidencia de cierre y derecho. Antes de cada vínculo comprueba permiso de vista del modelo y pertenencia al queryset autorizado del usuario; no vincula eventos sin correlación exacta. Se conservan las URL y los permisos existentes. OBS-33: `PaymentProviderEventAdmin.event_interpretation` explica `unsupported_event`, falta de correlación, corroboración, aplicación y contradicción; `state`, `reason_code` y el worker no cambian. Un evento no soportado no se presenta como pago aplicado.
+
+Las pruebas PostgreSQL focalizadas BL-04B y compatibilidad Admin aprobaron **11/11**, salida 0: se comprobaron grupos de detalle, navegación bidireccional orden/intento/solicitud, ausencia de enlace sin permiso, rechazo HTTP del destino no autorizado, evento sintético no soportado sin asociación ni mutación, y pruebas OTP/BL-04A. Evidencia `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL04B_FOCUSED_2026-12-10.txt`, SHA-256 `B40D8A769FF672BC2494EB26CC7C05A4EB730E516260962E4C0F1D1C73DB6899`. OBS-27, OBS-28 y OBS-33 quedan implementadas y **pendientes de revisión independiente y aceptación del promotor**. OBS-15 y reservas previas permanecen; BL-04C no se inició.
