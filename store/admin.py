@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.html import format_html_join
 
 from .delivery_services import active_reservation_cutoff, download_counts
 from .financial_exception_codes import classify_exception
@@ -122,7 +123,69 @@ class DigitalProductAdmin(admin.ModelAdmin):
                 self.message_user(request, f'{product.name}: precio TEST verificado.', messages.SUCCESS)
 
 
-class StoreReadOnlyAdmin(admin.ModelAdmin):
+class RelatedAdminMixin:
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj is not None:
+            obj._admin_relation_request = request
+        return obj
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        return tuple(fields) + (('related_records',) if obj is not None else ())
+
+    @admin.display(description='Registros relacionados')
+    def related_records(self, obj):
+        request = getattr(obj, '_admin_relation_request', None)
+        if request is None:
+            return 'Sin contexto autorizado'
+        targets = []
+        if isinstance(obj, Order):
+            targets += list(PaymentAttempt.objects.filter(order=obj).order_by('pk'))
+            targets += list(CheckoutRequest.objects.filter(attempt__order=obj).order_by('pk'))
+            targets += list(PaymentProviderEvent.objects.filter(order=obj).order_by('pk'))
+            targets += list(FinancialVerification.objects.filter(order=obj).order_by('pk'))
+            targets += list(FinancialInvestigation.objects.filter(order=obj).order_by('pk'))
+            targets += list(CheckoutClosureEvidence.objects.filter(order=obj).order_by('pk'))
+            targets += list(DeliveryEntitlement.objects.filter(order=obj).order_by('pk'))
+        elif isinstance(obj, PaymentAttempt):
+            targets = [obj.order]
+            targets += list(CheckoutRequest.objects.filter(attempt=obj))
+            targets += list(PaymentProviderEvent.objects.filter(attempt=obj).order_by('pk'))
+            targets += list(FinancialVerification.objects.filter(attempt=obj).order_by('pk'))
+            targets += list(DeliveryEntitlement.objects.filter(source_attempt=obj))
+        elif isinstance(obj, CheckoutRequest):
+            targets = [obj.attempt, obj.attempt.order]
+        elif isinstance(obj, PaymentProviderEvent):
+            targets = [item for item in (obj.order, obj.attempt) if item is not None]
+            targets += list(FinancialVerification.objects.filter(provider_event=obj).order_by('pk'))
+            targets += list(FinancialInvestigation.objects.filter(provider_event=obj).order_by('pk'))
+        elif isinstance(obj, FinancialVerification):
+            targets = [item for item in (obj.order, obj.attempt, obj.provider_event)
+                       if item is not None]
+        elif isinstance(obj, FinancialInvestigation):
+            targets = [item for item in (obj.order, obj.provider_event,
+                       obj.original_verification, obj.result_verification) if item is not None]
+        elif isinstance(obj, CheckoutClosureEvidence):
+            targets = [obj.order, obj.attempt, obj.checkout_request]
+        elif isinstance(obj, DeliveryEntitlement):
+            targets = [obj.order, obj.source_attempt]
+        links = []
+        for target in targets:
+            model_admin = self.admin_site._registry.get(type(target))
+            if (model_admin is None or not model_admin.has_view_or_change_permission(request, target)
+                    or not model_admin.get_queryset(request).filter(pk=target.pk).exists()):
+                continue
+            name = target._meta.verbose_name.title()
+            url = reverse(f'{self.admin_site.name}:{target._meta.app_label}_{target._meta.model_name}_change',
+                          args=[target.pk])
+            links.append((url, name, target.pk))
+        if not links:
+            return 'Sin relaciones acreditadas o autorizadas'
+        return format_html_join(', ', '<a href="{}">{} #{}</a>', links)
+
+
+class StoreReadOnlyAdmin(RelatedAdminMixin, admin.ModelAdmin):
     actions = None
 
     def has_add_permission(self, request):
@@ -153,6 +216,20 @@ class OrderAdmin(FinancialDisplayAdmin):
     list_filter = ('state', 'environment', 'currency', 'created_at')
     search_fields = ('public_id', 'buyer_email', 'product_name_snapshot')
     readonly_fields = FinancialDisplayAdmin.readonly_fields + ('commercial_reference',)
+    fieldsets = (
+        ('Identificación', {'fields': ('commercial_reference', 'public_id', 'creation_key',
+                                      'buyer_email', 'product')}),
+        ('Snapshot comercial', {'fields': ('product_name_snapshot', 'product_version_snapshot',
+                                          'delivery_terms_snapshot', 'file_key_snapshot',
+                                          'file_revision_snapshot', 'file_sha256_snapshot',
+                                          'file_size_bytes_snapshot', 'stripe_product_id_snapshot',
+                                          'stripe_price_id_snapshot')}),
+        ('Importe y ambiente', {'fields': ('contract_amount', 'amount_minor', 'currency',
+                                         'persistent_environment', 'environment')}),
+        ('Estado y fechas', {'fields': ('state', 'created_at', 'updated_at', 'paid_at',
+                                      'closed_at', 'closed_reason')}),
+        ('Seguimiento', {'fields': ('related_records',)}),
+    )
 
     @admin.display(description='Referencia comercial')
     def commercial_reference(self, obj):
@@ -217,10 +294,24 @@ class CheckoutClosureEvidenceAdmin(FinancialDisplayAdmin):
 
 class PaymentProviderEventAdmin(StoreReadOnlyAdmin):
     list_display = ('external_event_id', 'event_type', 'state', 'reason_code',
-                    'claimed_amount', 'event_environment', 'verified_at')
+                    'event_interpretation', 'claimed_amount', 'event_environment', 'verified_at')
     list_filter = ('state', 'event_type', 'environment', 'verified_at')
     search_fields = ('external_event_id', 'external_object_id')
-    readonly_fields = ('claimed_amount', 'event_environment')
+    readonly_fields = ('claimed_amount', 'event_environment', 'event_interpretation')
+
+    @admin.display(description='Lectura operativa')
+    def event_interpretation(self, obj):
+        if obj.reason_code == 'unsupported_event':
+            return 'Tipo de evento no soportado; conservado para revisión, sin acreditar pago ni atribuir orden'
+        if obj.state == PaymentProviderEvent.State.CORROBORATED:
+            return 'Corrobora una aplicación anterior; no concede otro derecho'
+        if obj.state == PaymentProviderEvent.State.APPLIED:
+            return 'Participó en una aplicación financiera autorizada'
+        if obj.state == PaymentProviderEvent.State.CONTRADICTION:
+            return 'Contradicción: requiere investigación financiera'
+        if obj.order_id is None or obj.attempt_id is None:
+            return 'Sin correlación exacta con orden e intento locales'
+        return 'Correlacionado; procesamiento o revisión pendiente'
 
     @admin.display(description='Importe declarado', ordering='claimed_amount_minor')
     def claimed_amount(self, obj):
@@ -282,7 +373,7 @@ class FinancialInvestigationAdminForm(forms.ModelForm):
         return
 
 
-class FinancialInvestigationAdmin(admin.ModelAdmin):
+class FinancialInvestigationAdmin(RelatedAdminMixin, admin.ModelAdmin):
     form = FinancialInvestigationAdminForm
     actions = None
     list_display = ('id', 'kind', 'order', 'attempt_reference', 'session_reference',
@@ -299,7 +390,7 @@ class FinancialInvestigationAdmin(admin.ModelAdmin):
     def get_readonly_fields(self, request, obj=None):
         if obj is None:
             return tuple(field for field in self.readonly_fields if field != 'request_key')
-        return self.readonly_fields
+        return self.readonly_fields + ('related_records',)
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
@@ -401,7 +492,7 @@ class DeliveryEntitlementAdmin(StoreReadOnlyAdmin):
               'original_download_limit', 'completed_downloads', 'remaining_downloads',
               'file_object_identifier', 'file_version_id', 'file_sha256',
               'file_size_bytes', 'suspended_at', 'revoked_at',
-              'status_reason_code', 'created_at', 'updated_at')
+              'status_reason_code', 'created_at', 'updated_at', 'related_records')
 
     def get_queryset(self, request):
         cutoff = active_reservation_cutoff(timezone.now())
