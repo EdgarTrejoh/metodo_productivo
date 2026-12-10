@@ -359,7 +359,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-06 | BL-06 / P3 | Mejora documental | Homologación futura del plan sin borrar historia; D | Registrada |
 | OBS-07 | BL-05 / P2 | Mejora visual | Identidad del backoffice; M | Registrada |
 | OBS-08 | BL-05 / P2 | Mejora operativa | Idioma mixto en Admin; M | Registrada |
-| OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Registrada |
+| OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | **Cerrada en BL-03A; aceptación funcional del promotor** |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | **Cerrada en BL-03A; presentación alternativa aceptada funcionalmente** |
 | OBS-12 | BL-01 / P0 | Defecto de experiencia e identidad corregido | Doble captura observada en la versión anterior; M, C | **Cerrada en BL-01; aceptación local del promotor y regresión 291/291** |
@@ -373,8 +373,8 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-20 | BL-03 / P1 | Mejora de experiencia | Confirmación de solicitud de recuperación; M | Cerrada; formulario en navegador y respuesta genérica en pruebas HTTP |
 | OBS-21 | BL-03 / P1 | Mejora de experiencia | Explicación del límite agotado; M | Cerrada; agotamiento en navegador y vencimiento en pruebas focalizadas |
 | OBS-22 | BL-01 / P0 | Recuperación consolidada y selectiva | Antes se reemitía enlace con cuota agotada, sin reponerla; M, C | **Cerrada en BL-01; aceptación local del promotor el 3 de diciembre y ratificación financiera de solo lectura** |
-| OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Registrada |
-| OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Registrada |
+| OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
+| OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Implementada en BL-04A; pendiente de revisión y aceptación funcional |
 | OBS-25 | BL-02 / P1 | Riesgo pendiente de verificar | Ciclo de pedidos abandonados o inciertos; M | Diseño BL-02B.1 documentado; implementación y decisión pendientes |
 | OBS-26 | BL-05 / P2 | Mejora operativa | Identificadores `Order object`; M | Registrada |
 | OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Registrada |
@@ -588,3 +588,13 @@ El promotor aceptó en navegador el acceso desde un correo histórico, producto,
 | BL-04C: entrega y privacidad | OBS-31, OBS-32 | Parcial: Admin ya muestra disponibilidad y consumo derivados del derecho, y listas separadas de intentos de descarga y solicitudes de recuperación; faltan historia y relaciones legibles por compra. | `store/admin.py`, modelos DeliveryEntitlement/Access/DownloadAttempt/RecoveryRequest/RecoveryItem, pruebas Admin. | Relacionar en sólo lectura derecho, acceso, intentos, lote e ítems; mostrar estados, generaciones y resultados saneados sin tokens ni enlaces. | BL-01A/BL-01C; permisos de escritura de DeliveryDownloadAttempt son riesgo anterior a producción. | Aprobar nivel de detalle de datos personales y acceso por rol; no ampliar escritura ni reabrir política de recuperación. | Medio | Historial cronológico por compra y lote, cuotas coherentes, acceso limitado por rol, sin revelar token ni destinatarios ajenos. |
 
 Orden recomendado: BL-04A → BL-04B → BL-04C. Reutilizar Admin OTP y consultas existentes. Ninguna intervención de BL-04 se implementó en esta preparación.
+
+### BL-04A — Operación administrativa (10 de diciembre de 2026)
+
+OBS-09: `GroupedOTPAdminSite` reorganiza sólo el índice de tienda en Catálogo digital, Operaciones comerciales, Seguimiento financiero y Entrega y recuperación. Toma la lista autorizada de `OTPAdminSite.get_app_list()`, conserva la página `/backoffice/store/`, las rutas de modelos y los demás módulos; un usuario con permiso sólo de lectura sobre órdenes no ve los demás modelos. No se registraron acciones ni permisos nuevos.
+
+OBS-23: `store/admin_display.py` usa `Decimal` y la precisión configurada por moneda para mostrar importe contratado en Order, PaymentAttempt, FinancialVerification y CheckoutClosureEvidence, e importe declarado en PaymentProviderEvent. La columna ordena por el entero `amount_minor` original; el detalle conserva ese campo técnico. MXN 2, JPY 0 y KWD 3 son precisiones de presentación; cualquier moneda sin precisión configurada muestra sus unidades menores y lo indica explícitamente, sin dividir por 100. No se alteraron importes, snapshots ni correlación financiera.
+
+OBS-24: la cabecera del Admin distingue `DJANGO_ENV` de la habilitación Stripe TEST actual. Los listados muestran el ambiente persistido de producto, orden, intento, solicitud Checkout, evento, verificación, evidencia de cierre e investigación; valores ausentes o no reconocidos se presentan como «Sin evidencia». LIVE es sólo una etiqueta de hechos persistidos, sin habilitar el adaptador LIVE. Los filtros existentes se conservaron.
+
+Las pruebas PostgreSQL focalizadas y dependencias directas aprobaron **9/9**, salida 0, incluida navegación OTP a los trece listados de tienda, visibilidad limitada por permisos, conversión exacta, ordenamiento numérico, valores TEST/LIVE y preservación de importes. Evidencia `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL04A_FINAL_2026-12-10.txt`, SHA-256 `1AC7EA16CA21B28AAB57D7A1EED4750FB9E5D8158D44F743FA600C65609E6DA8`. OBS-09, OBS-23 y OBS-24 quedan implementadas, pendientes de revisión independiente y aceptación del promotor. OBS-15 y las reservas BL-02 permanecen abiertas; BL-04B/BL-04C no se iniciaron.
