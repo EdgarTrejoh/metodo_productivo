@@ -5,6 +5,11 @@
   const message = document.getElementById('store-result-message');
   const update = document.getElementById('store-result-update');
   const restart = document.getElementById('store-result-restart');
+  const payment = document.getElementById('store-result-payment');
+  const paymentLabel = document.getElementById('store-result-payment-label');
+  const paymentDate = document.getElementById('store-result-payment-date');
+  const entitlement = document.getElementById('store-result-entitlement');
+  const access = document.getElementById('store-result-access');
   const deadline = performance.now() + 60000;
   let stopped = false;
   let nextTimer = null;
@@ -49,6 +54,11 @@
       title.textContent = status.title;
       message.textContent = status.message;
       restart.hidden = !status.can_restart;
+      payment.hidden = !status.paid_at_display;
+      paymentLabel.textContent = status.payment_date_label;
+      paymentDate.textContent = status.paid_at_display;
+      entitlement.hidden = !status.entitlement_granted;
+      access.hidden = !status.entitlement_granted;
       update.textContent = '';
       if (status.terminal) {
         stop(true);

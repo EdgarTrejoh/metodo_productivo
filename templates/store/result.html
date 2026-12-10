@@ -8,7 +8,7 @@
     <h2>Selecciona la compra que quieres consultar</h2>
     <p>Esta sesión contiene varias compras. Selecciona la referencia correspondiente; el retorno de Checkout no determina el estado del pago.</p>
     <ul>
-      {% for choice in choices %}<li><a href="{% url 'store_result' %}?pedido={{ choice.public_id }}">{{ choice.product_name_snapshot }} · {{ choice.public_id }}</a></li>{% endfor %}
+      {% for choice in choices %}<li><a href="{% url 'store_result' %}?pedido={{ choice.order.public_id }}">{{ choice.order.product_name_snapshot }} · {{ choice.reference }}</a></li>{% endfor %}
     </ul>
     <a href="{% url 'store_recover' %}">Recuperar una compra</a>
   {% elif missing %}
@@ -17,14 +17,18 @@
   {% else %}
     <div class="store-result-summary">
       <p><strong>Producto</strong><span>{{ order.product_name_snapshot }}</span></p>
+      {% if order.product_version_snapshot %}<p><strong>Versión adquirida</strong><span>{{ order.product_version_snapshot }}</span></p>{% endif %}
       <p><strong>Importe</strong><span>{{ amount|floatformat:2 }} {{ order.currency }}</span></p>
-      <p><strong>Referencia</strong><span>{{ order.public_id }}</span></p>
+      <p><strong>Referencia comercial</strong><span>{{ commercial_reference }}</span></p>
+      <p id="store-result-payment"{% if not projection.paid_at_display %} hidden{% endif %}><strong id="store-result-payment-label">{{ projection.payment_date_label }}</strong><span id="store-result-payment-date">{{ projection.paid_at_display }}</span></p>
+      <p id="store-result-entitlement"{% if not projection.entitlement_granted %} hidden{% endif %}><strong>Derecho de descarga</strong><span>Concedido</span></p>
     </div>
     <div id="store-result-state" class="store-result-state" data-status-url="{{ status_url }}">
       <h2 id="store-result-state-title">{{ projection.title }}</h2>
       <p id="store-result-message" role="status" aria-live="polite">{{ projection.message }}</p>
     </div>
     <p id="store-result-update" class="store-result-update" role="status" aria-live="polite"></p>
+    <p id="store-result-access"{% if not projection.entitlement_granted %} hidden{% endif %}>El acceso de descarga está concedido. Revisa el correo de entrega; si necesitas un enlace nuevo, usa la recuperación de compras.</p>
     <div class="store-result-actions">
       <a href="{{ result_url }}">Consultar estado de nuevo</a>
       <a href="{% url 'store_recover' %}">Recuperar una compra</a>

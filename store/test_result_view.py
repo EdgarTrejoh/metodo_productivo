@@ -14,6 +14,7 @@ from django.db import connection
 from django.urls import reverse
 
 from store.file_versions import select_sellable_file_version
+from store.commercial_reference import format_commercial_reference
 from store.models import (DeliveryDownloadAttempt, FinancialVerification, Order,
                           ProductFileVersion)
 from store.order_services import create_order
@@ -78,12 +79,32 @@ class PublicResultTests(TestCase):
         self.assertIn('no-store', status['Cache-Control'])
         self.assertNotContains(status, 'buyer_email')
 
+    def test_summary_uses_order_snapshot_and_never_claims_unverified_right(self):
+        snapshot = (self.order.product_name_snapshot,
+                    self.order.product_version_snapshot, self.order.amount_minor)
+        type(self.product).objects.filter(pk=self.product.pk).update(
+            name='Nombre actual distinto', version='versión nueva', price='999.00')
+        response = self.client.get(self.url())
+        self.assertContains(response, snapshot[0])
+        self.assertContains(response, snapshot[1])
+        self.assertContains(response, f'{snapshot[2] / 100:.2f} MXN')
+        self.assertNotContains(response, 'Nombre actual distinto')
+        self.assertContains(response, format_commercial_reference(self.order.public_id))
+        self.assertContains(response, 'id="store-result-payment" hidden')
+        self.assertContains(response, 'id="store-result-entitlement" hidden')
+        self.assertContains(response, 'id="store-result-access" hidden')
+        status = self.client.get(self.status_url()).json()
+        self.assertEqual((status['state'], status['paid_at_display'],
+                          status['entitlement_granted']), ('pending', '', False))
+
     def test_other_session_and_guessed_identifier_cannot_read_order(self):
         stranger = Client()
         for url in (self.url(), self.status_url()):
             response = stranger.get(url)
             self.assertEqual(response.status_code, 404)
             self.assertNotIn(str(self.order.public_id), response.content.decode())
+            self.assertNotIn(format_commercial_reference(self.order.public_id),
+                             response.content.decode())
         self.assertEqual(self.client.get(reverse('store_result')
             + '?pedido=' + str(uuid.uuid4())).status_code, 404)
         self.assertEqual(self.client.get(self.status_url() + '&pedido=bad').status_code, 404)

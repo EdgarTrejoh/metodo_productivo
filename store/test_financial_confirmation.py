@@ -1786,10 +1786,14 @@ class FinancialConfirmationTests(TransactionTestCase):
         confirmed = self.client.get(url).json()
         self.assertEqual((confirmed['state'], confirmed['terminal']),
                          ('confirmed', True))
+        self.assertTrue(confirmed['entitlement_granted'])
+        self.assertTrue(confirmed['paid_at_display'])
         self.assertTrue(confirmed['can_restart'])
         page = self.client.get(reverse('store_result')
             + '?pedido=' + str(self.order.public_id) + '&estado=cancelado')
         self.assertContains(page, 'Compra confirmada')
+        self.assertContains(page, 'Derecho de descarga')
+        self.assertContains(page, 'Versión adquirida')
         self.assertNotContains(page, 'correo enviado')
         self.assertNotContains(page, '/static/store_result.js')
         self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
@@ -1812,6 +1816,9 @@ class FinancialConfirmationTests(TransactionTestCase):
             + '?pedido=' + str(self.order.public_id) + '&estado=cancelado').json()
         self.assertEqual((status['state'], status['can_restart']),
                          ('observed', False))
+        self.assertFalse(status['entitlement_granted'])
+        self.assertTrue(status['paid_at_display'])
+        self.assertEqual(status['payment_date_label'], 'Fecha de pago observado')
         self.assertFalse(DeliveryEntitlement.objects.filter(order=self.order).exists())
 
     @override_settings(DJANGO_ENV='local', STRIPE_TEST_ADAPTER_ENABLED=True)

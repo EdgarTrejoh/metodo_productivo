@@ -8,11 +8,13 @@ from django.db import DatabaseError, transaction
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.cache import patch_cache_control, patch_vary_headers
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
 
 from store.checkout_services import CheckoutPending, start_checkout
+from store.commercial_reference import format_commercial_reference
 from store.delivery_services import (AccessDenied, begin_download, completed_count,
     recover_email, resolve_access, stream_private_version)
 from store.file_versions import FileVersionError
@@ -250,6 +252,10 @@ def _result_projection(order):
 
 def _result_payload(request, order):
     state, title, message, terminal = _result_projection(order)
+    paid_at = order.paid_at if state == 'confirmed' else None
+    if state == 'observed':
+        paid_at = FinancialVerification.objects.filter(order=order,
+            paid_at__isnull=False).order_by('-checked_at', '-pk').values_list('paid_at', flat=True).first()
     intention = request.session.get(f'checkout_intent_{order.product_id}')
     same_intention = (isinstance(intention, dict)
         and intention.get('creation_key') == str(order.creation_key))
@@ -257,7 +263,10 @@ def _result_payload(request, order):
         pk=order.product_id).exists() and _ready(order.product)
         and any(_restart_eligibility(order)))
     return {'state': state, 'title': title, 'message': message,
-            'terminal': terminal, 'can_restart': can_restart}
+            'terminal': terminal, 'can_restart': can_restart,
+            'payment_date_label': 'Fecha de pago observado' if state == 'observed' else 'Fecha de pago',
+            'paid_at_display': timezone.localtime(paid_at).strftime('%d/%m/%Y %H:%M') if paid_at else '',
+            'entitlement_granted': state == 'confirmed'}
 
 
 def _private_result(response):
@@ -272,11 +281,14 @@ def result(request):
     if order is None:
         if choices:
             return _private_result(render(request, 'store/result.html',
-                {'choices': choices}))
+                {'choices': [{'order': choice,
+                              'reference': format_commercial_reference(choice.public_id)}
+                             for choice in choices]}))
         return _private_result(render(request, 'store/result.html',
             {'missing': True}, status=404))
     return _private_result(render(request, 'store/result.html', {
         'order': order, 'projection': _result_payload(request, order),
+        'commercial_reference': format_commercial_reference(order.public_id),
         'amount': Decimal(order.amount_minor) / 100,
         'result_url': _result_url(order),
         'status_url': reverse('store_result_status') + '?pedido=' + str(order.public_id),

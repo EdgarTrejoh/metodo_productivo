@@ -13,7 +13,9 @@ function page(fetch) {
   const nodes = new Map();
   for (const id of ['store-result-state', 'store-result-state-title',
                     'store-result-message', 'store-result-update',
-                    'store-result-restart']) {
+                    'store-result-restart', 'store-result-payment',
+                    'store-result-payment-label', 'store-result-payment-date',
+                    'store-result-entitlement', 'store-result-access']) {
     nodes.set(id, {textContent: '', hidden: false, dataset: {statusUrl: '/status/'}});
   }
   const window = {
@@ -74,6 +76,39 @@ test('stops after a terminal result without starting another fetch', async () =>
   await browser.advance(3000);
   assert.equal(browser.nodes.get('store-result-state-title').textContent, 'Confirmada');
   assert.equal(browser.nodes.get('store-result-restart').hidden, false);
+  await browser.advance(90000);
+  assert.equal(requests, 1);
+});
+
+test('shows the observed payment date without claiming a granted right', async () => {
+  const browser = page(async () => ({ok: true, json: async () => ({
+    title: 'Pago observado', message: 'Entrega retenida',
+    can_restart: false, terminal: false, paid_at_display: '10/12/2026 14:09',
+    payment_date_label: 'Fecha de pago observado', entitlement_granted: false,
+  })}));
+  await browser.advance(3000);
+  assert.equal(browser.nodes.get('store-result-payment').hidden, false);
+  assert.equal(browser.nodes.get('store-result-payment-label').textContent,
+               'Fecha de pago observado');
+  assert.equal(browser.nodes.get('store-result-entitlement').hidden, true);
+  assert.equal(browser.nodes.get('store-result-access').hidden, true);
+});
+
+test('shows the granted right after polling confirms and stops querying', async () => {
+  let requests = 0;
+  const browser = page(async () => {
+    requests += 1;
+    return {ok: true, json: async () => ({
+      title: 'Compra confirmada', message: 'Derecho concedido',
+      can_restart: false, terminal: true, paid_at_display: '10/12/2026 14:09',
+      payment_date_label: 'Fecha de pago', entitlement_granted: true,
+    })};
+  });
+  await browser.advance(3000);
+  assert.equal(browser.nodes.get('store-result-payment-date').textContent,
+               '10/12/2026 14:09');
+  assert.equal(browser.nodes.get('store-result-entitlement').hidden, false);
+  assert.equal(browser.nodes.get('store-result-access').hidden, false);
   await browser.advance(90000);
   assert.equal(requests, 1);
 });

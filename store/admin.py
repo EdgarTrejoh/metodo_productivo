@@ -16,6 +16,7 @@ from .delivery_services import active_reservation_cutoff, download_counts
 from .financial_exception_codes import classify_exception
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
+from .commercial_reference import format_commercial_reference, parse_commercial_reference
 from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
     DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
@@ -129,10 +130,24 @@ class StoreReadOnlyAdmin(admin.ModelAdmin):
 
 
 class OrderAdmin(StoreReadOnlyAdmin):
-    list_display = ('public_id', 'product_name_snapshot', 'buyer_email', 'amount_minor',
+    list_display = ('commercial_reference', 'public_id', 'product_name_snapshot', 'buyer_email', 'amount_minor',
                     'currency', 'state', 'created_at', 'paid_at')
     list_filter = ('state', 'environment', 'currency', 'created_at')
     search_fields = ('public_id', 'buyer_email', 'product_name_snapshot')
+    readonly_fields = ('commercial_reference',)
+
+    @admin.display(description='Referencia comercial')
+    def commercial_reference(self, obj):
+        return format_commercial_reference(obj.public_id) if obj and obj.pk else '—'
+
+    def get_search_results(self, request, queryset, search_term):
+        results, may_have_duplicates = super().get_search_results(
+            request, queryset, search_term)
+        try:
+            identifier = parse_commercial_reference(search_term.strip())
+        except ValueError:
+            return results, may_have_duplicates
+        return results | queryset.filter(public_id=identifier), may_have_duplicates
 
 
 class PaymentAttemptAdmin(StoreReadOnlyAdmin):
