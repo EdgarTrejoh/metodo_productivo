@@ -358,7 +358,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-05 | BL-06 / P3 | Actividad futura | Transición de datos históricos original → integrado; D | Registrada, no autorizada |
 | OBS-06 | BL-06 / P3 | Mejora documental | Homologación futura del plan sin borrar historia; D | Registrada |
 | OBS-07 | BL-05 / P2 | Mejora visual | Identidad del backoffice; M | Registrada |
-| OBS-08 | BL-05 / P2 | Mejora operativa | Idioma mixto en Admin; M | Registrada |
+| OBS-08 | BL-05 / P2 | Mejora operativa | Idioma mixto en Admin; M | Implementada en BL-05A; pendiente de revisión y aceptación funcional |
 | OBS-09 | BL-04 / P2 | Mejora operativa | Agrupación de módulos del Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
 | OBS-10 | BL-03 / P1 | Mejora de experiencia | Recuperación poco visible en tienda; M | **Cerrada en BL-03A; aceptación funcional del promotor** |
 | OBS-11 | BL-03 / P1 | Riesgo pendiente de verificar | Imágenes ausentes en catálogo sintético; M | **Cerrada en BL-03A; presentación alternativa aceptada funcionalmente** |
@@ -376,7 +376,7 @@ La evidencia **M** procede del recorrido manual comunicado por el promotor; **C*
 | OBS-23 | BL-04 / P2 | Mejora operativa | Importe en unidades menores en Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
 | OBS-24 | BL-04 / P2 | Mejora operativa | Visibilidad TEST/LIVE en Admin; M | Cerrada en BL-04A; aceptación funcional V3 del promotor |
 | OBS-25 | BL-02 / P1 | Riesgo pendiente de verificar | Ciclo de pedidos abandonados o inciertos; M | Diseño BL-02B.1 documentado; implementación y decisión pendientes |
-| OBS-26 | BL-05 / P2 | Mejora operativa | Identificadores `Order object`; M | Registrada |
+| OBS-26 | BL-05 / P2 | Mejora operativa | Identificadores `Order object`; M | Implementada en BL-05A; pendiente de revisión y aceptación funcional |
 | OBS-27 | BL-04 / P2 | Mejora operativa | Agrupación del detalle de pedido; M | Cerrada en BL-04B; revisión independiente V2 y aceptación funcional en navegador |
 | OBS-28 | BL-04 / P2 | Mejora operativa | Navegación entre registros relacionados; M | Cerrada en BL-04B; aceptación en navegador y controles de permisos PostgreSQL |
 | OBS-29 | BL-02 / P1 | Brecha operativa confirmada | Órdenes 5 y 6 en revisión; Admin de solo lectura, sin flujo de investigación | Investigada; diseño y autoridad pendientes |
@@ -636,3 +636,26 @@ La ruta `bl01b1-identity-lab` identifica el worktree donde corrieron las pruebas
 | BL-05C: identidad visual administrativa | OBS-07, registrada | Plantillas Admin, CSS y propuesta visual `docs/experiencia/propuesta_visual_portal_metodo_productivo_v0_2.md` | Definir homologación específica del backoffice como esfuerzo estético independiente | La propuesta v0.2 es del portal; se requiere aprobación de criterio visual del Admin antes de cambiar estilos | Medio | Comparación visual aprobada para escritorio y móvil sin alterar navegación, OTP, permisos o información |
 
 Orden sugerido: BL-05A, luego BL-05B; BL-05C se programa con la homologación estética independiente. Permanecen abiertas OBS-15, las reservas financieras/comerciales/de seguridad y las discrepancias de resumen OBS-25/29/34 indicadas arriba. Esta matriz no cambia sus estados.
+
+### BL-05A: legibilidad de tienda y contraste E2E (10 de diciembre de 2026)
+
+**OBS-08:** sólo el Admin de tienda muestra nombres españoles de los trece modelos, títulos de listados y detalles, encabezados, filtros y etiquetas de campos operativos. La presentación conserva los nombres técnicos de UUID, Session, PaymentIntent, Product/Price y Charge cuando son necesarios para diagnóstico. Se respetan `LANGUAGE_CODE=es-mx`, los textos ya traducidos del producto y los mensajes propios de las acciones existentes. Las rutas, nombres de campos/modelos, permisos y valores persistidos no cambian. La agrupación autorizada de BL-04A y los módulos ajenos a tienda permanecen intactos.
+
+**OBS-26:** los listados, detalles de sólo lectura y vínculos autorizados muestran la referencia comercial completa de una compra y un identificador de tipo y registro para intentos, solicitudes, verificaciones, eventos, derechos y accesos. `Order.__str__` y las representaciones globales de modelos no se modifican. La navegación relacionada conserva el control por permiso sobre el registro y pertenencia al queryset autorizado; no se incluyen correos ni tokens en las referencias nuevas.
+
+Las pruebas PostgreSQL focalizadas del Admin, OTP y permisos aprobaron **13/13**, sin fallos ni omisiones, salida 0; incluyen listados de los trece modelos, detalle de orden/intento/solicitud, filtros, búsqueda por referencia comercial y UUID, rechazo de enlaces sin permiso y privacidad de BL-04C. Evidencia final `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL05A_FINAL_2026-12-10.txt`, SHA-256 `492B27EF428F6AA2FF50CD399FA96B570EFB73BB2EAB2B34B1A7AF7D9D4AEDB5`. `manage.py check`, `makemigrations --check --dry-run` y `git diff --check` salieron 0; evidencia `C:\Users\edgat\AppData\Local\Temp\MP_INT_02_BL05A_CONTROLS_2026-12-10.txt`, SHA-256 `AF14AD00A92DB2F2511DC992819A800B0FA3465B4B3531D5B2BEA9D777F9B858`. OBS-08 y OBS-26 quedan **implementadas, pendientes de revisión independiente y aceptación funcional**. OBS-07 sigue registrada para homologación estética separada.
+
+SHA funcional candidato `ec14d01e8f0863b783f29a81111253b37262f938`; los cambios de presentación están limitados a `config/urls.py`, `store/admin.py` y `store/admin_presentation.py`, con la prueba focal en `store/test_admin_traceability.py`. No se modificó ningún modelo, servicio financiero o archivo de migración.
+
+**OBS-04 / preparación BL-05B:** los seis casos `PV` proceden de `MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md`; la matriz siguiente no ejecuta recorridos nuevos ni cambia el estado de OBS-04.
+
+| Caso original | Evidencia posterior | Estado efectivo | Prueba pendiente | Responsable |
+| --- | --- | --- | --- | --- |
+| 01: navegación general y enlaces | La aceptación BL-03 cubrió tienda, ficha, resultado, acceso y recuperación; no consta barrido de todos los enlaces del portal. | Parcial | Barrido focalizado de destinos públicos no cubiertos; registrar enlaces rotos sin modificar datos. | Equipo de validación BL-05B |
+| 05: video en catálogo | Publicación y enlace YouTube vistos en navegador en el informe original; sin evidencia posterior de reproducción externa. | Pendiente de ejecución externa | Reproducción del video en navegador y criterio de aceptación del contenido externo. | Promotor |
+| 15: cuota, expiración y concurrencia | Cuotas y agotamiento aceptados por el promotor en BL-01C/BL-03C/V3; expiración y carreras acreditadas con reloj controlado y PostgreSQL. | Suficientemente acreditado para las reglas técnicas | Ninguna prueba de espera real de 14 días; conservar evidencia existente. No satisface la reserva independiente OBS-15 sobre polling. | Equipo técnico: consolidar referencias |
+| 17: duplicidad de webhook | La regresión 403/403 y pruebas focalizadas cubrieron idempotencia; V3 acreditó recepción firmada y conciliación ordinaria. No consta repetición real del mismo webhook de TEST. | Parcial | Una repetición controlada del mismo evento, sin nuevo pago ni concesión; requiere autorización operativa para BL-05B. | Equipo técnico con promotor |
+| 20: aplicación externa | Calculadora, captación y Excel se vieron en navegador; Inflación Copilot sólo se abrió como enlace. | Pendiente de ejecución externa | Validar la aplicación externa con su responsable, sin confundirla con el portal local. | Promotor / responsable de Inflación Copilot |
+| 22: móvil | BL-02D.6 acreditó resultado y acceso a 390 px (`innerWidth=390`, `scrollWidth=375`) sin desbordamiento. El informe original pedía móvil físico y no consta tal comprobación. | Parcial | Comprobación manual en móvil físico de las pantallas del recorrido relevante, sin compra ni descarga nuevas. | Promotor |
+
+OBS-15 permanece abierta sólo por la transición automática a confirmado y cese del polling terminal sin recarga en navegador. La reserva de la orden 5, los demás riesgos BL-02/BL-04 y las discrepancias documentales OBS-25/29/34 se mantienen sin cambios.
