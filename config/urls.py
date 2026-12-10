@@ -29,7 +29,41 @@ from store.models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAcce
 from store import views as store_views
 from django.contrib import admin
 from django.views.generic import RedirectView
-site=OTPAdminSite(name='otpadmin')
+
+
+class GroupedOTPAdminSite(OTPAdminSite):
+    """Agrupa sólo modelos de tienda visibles para el usuario actual."""
+
+    store_groups = (
+        ('Catálogo digital', {'DigitalProduct'}),
+        ('Operaciones comerciales', {'Order', 'PaymentAttempt', 'CheckoutRequest'}),
+        ('Seguimiento financiero', {'CheckoutClosureEvidence', 'PaymentProviderEvent',
+                                    'FinancialVerification', 'FinancialInvestigation',
+                                    'FinancialInvestigationObservation'}),
+        ('Entrega y recuperación', {'DeliveryEntitlement', 'DeliveryAccess',
+                                    'DeliveryDownloadAttempt', 'DeliveryRecoveryRequest'}),
+    )
+
+    def get_app_list(self, request, app_label=None):
+        apps = super().get_app_list(request, app_label)
+        if app_label is not None:
+            return apps
+        result = []
+        for app in apps:
+            if app['app_label'] != 'store':
+                result.append(app)
+                continue
+            for title, names in self.store_groups:
+                models = [model for model in app['models'] if model['object_name'] in names]
+                if models:
+                    result.append({**app, 'name': title, 'models': models})
+        return result
+
+
+site=GroupedOTPAdminSite(name='otpadmin')
+site.site_header = ('Método Productivo · aplicación '
+    + settings.DJANGO_ENV.upper() + ' · Stripe '
+    + ('TEST' if settings.STRIPE_TEST_ADAPTER_ENABLED else 'no habilitado'))
 site.register(User,UserAdmin);site.register(Group,GroupAdmin);site.register(TOTPDevice,TOTPDeviceAdmin)
 # Solo lectura en registros del resultado; no editar silenciosamente informes.
 class ReadOnlyAdmin(admin.ModelAdmin):

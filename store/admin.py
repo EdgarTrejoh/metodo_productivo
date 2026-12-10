@@ -17,6 +17,7 @@ from .financial_exception_codes import classify_exception
 from .file_versions import register_uploaded_version
 from .catalog_sync import CatalogSyncPending, sync_test_catalog
 from .commercial_reference import format_commercial_reference, parse_commercial_reference
+from .admin_display import monetary_amount, recorded_environment
 from .models import (CheckoutClosureEvidence, CheckoutRequest, DeliveryAccess, DeliveryDownloadAttempt,
     DeliveryEntitlement, DeliveryRecoveryRequest, DigitalProduct, FinancialInvestigation,
     FinancialInvestigationObservation, FinancialVerification,
@@ -49,7 +50,8 @@ class DigitalProductAdminForm(forms.ModelForm):
 class DigitalProductAdmin(admin.ModelAdmin):
     form = DigitalProductAdminForm
     change_form_template = 'admin/store/digitalproduct/change_form.html'
-    list_display = ('name', 'version', 'price', 'currency', 'status', 'commercial_status', 'published_at', 'updated_at')
+    list_display = ('name', 'version', 'price', 'currency', 'product_environment',
+                    'status', 'commercial_status', 'published_at', 'updated_at')
     list_filter = ('status', 'currency', 'stripe_environment')
     search_fields = ('name', 'slug', 'summary', 'stripe_product_id')
     prepopulated_fields = {'slug': ('name',)}
@@ -64,6 +66,10 @@ class DigitalProductAdmin(admin.ModelAdmin):
         'published_at', 'created_at', 'updated_at',
     )
     actions = ('retire_selected', 'prepare_test_sale')
+
+    @admin.display(description='Ambiente Stripe del producto', ordering='stripe_environment')
+    def product_environment(self, product):
+        return recorded_environment(product.stripe_environment)
 
     @admin.display(description='Disponibilidad comercial')
     def commercial_status(self, product):
@@ -129,12 +135,24 @@ class StoreReadOnlyAdmin(admin.ModelAdmin):
         return False
 
 
-class OrderAdmin(StoreReadOnlyAdmin):
-    list_display = ('commercial_reference', 'public_id', 'product_name_snapshot', 'buyer_email', 'amount_minor',
-                    'currency', 'state', 'created_at', 'paid_at')
+class FinancialDisplayAdmin(StoreReadOnlyAdmin):
+    readonly_fields = ('contract_amount', 'persistent_environment')
+
+    @admin.display(description='Importe', ordering='amount_minor')
+    def contract_amount(self, obj):
+        return monetary_amount(obj.amount_minor, obj.currency)
+
+    @admin.display(description='Ambiente del registro', ordering='environment')
+    def persistent_environment(self, obj):
+        return recorded_environment(obj.environment)
+
+
+class OrderAdmin(FinancialDisplayAdmin):
+    list_display = ('commercial_reference', 'public_id', 'product_name_snapshot', 'buyer_email', 'contract_amount',
+                    'persistent_environment', 'state', 'created_at', 'paid_at')
     list_filter = ('state', 'environment', 'currency', 'created_at')
     search_fields = ('public_id', 'buyer_email', 'product_name_snapshot')
-    readonly_fields = ('commercial_reference',)
+    readonly_fields = FinancialDisplayAdmin.readonly_fields + ('commercial_reference',)
 
     @admin.display(description='Referencia comercial')
     def commercial_reference(self, obj):
@@ -150,25 +168,33 @@ class OrderAdmin(StoreReadOnlyAdmin):
         return results | queryset.filter(public_id=identifier), may_have_duplicates
 
 
-class PaymentAttemptAdmin(StoreReadOnlyAdmin):
+class PaymentAttemptAdmin(FinancialDisplayAdmin):
     list_display = ('order', 'attempt_number', 'state', 'provider_account_id',
-                    'checkout_session_id', 'created_at', 'completed_at')
+                    'checkout_session_id', 'contract_amount', 'persistent_environment',
+                    'created_at', 'completed_at')
     list_filter = ('state', 'environment', 'created_at')
     search_fields = ('checkout_session_id', 'payment_intent_id', 'order__buyer_email')
 
 
 class CheckoutRequestAdmin(StoreReadOnlyAdmin):
-    list_display = ('attempt', 'state', 'started_at', 'session_expires_at')
+    list_display = ('attempt', 'state', 'request_environment', 'started_at', 'session_expires_at')
     list_filter = ('state', 'started_at')
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('attempt')
 
-class CheckoutClosureEvidenceAdmin(StoreReadOnlyAdmin):
+    @admin.display(description='Ambiente del intento', ordering='attempt__environment')
+    def request_environment(self, obj):
+        return recorded_environment(obj.attempt.environment)
+
+
+class CheckoutClosureEvidenceAdmin(FinancialDisplayAdmin):
     list_display = ('order', 'attempt', 'session_id', 'pi_presence',
-                    'result', 'reason_code', 'operational_class',
+                    'result', 'reason_code', 'contract_amount', 'persistent_environment', 'operational_class',
                     'investigation_action', 'checked_at', 'closed_at')
     list_filter = ('pi_presence', 'result', 'checked_at')
     search_fields = ('order__public_id', 'session_id', 'payment_intent_id')
-    readonly_fields = ('operational_class', 'investigation_action')
+    readonly_fields = FinancialDisplayAdmin.readonly_fields + ('operational_class', 'investigation_action')
 
     @admin.display(description='Clasificación operativa')
     def operational_class(self, obj):
@@ -190,14 +216,24 @@ class CheckoutClosureEvidenceAdmin(StoreReadOnlyAdmin):
 
 
 class PaymentProviderEventAdmin(StoreReadOnlyAdmin):
-    list_display = ('external_event_id', 'event_type', 'state', 'reason_code', 'verified_at')
+    list_display = ('external_event_id', 'event_type', 'state', 'reason_code',
+                    'claimed_amount', 'event_environment', 'verified_at')
     list_filter = ('state', 'event_type', 'environment', 'verified_at')
     search_fields = ('external_event_id', 'external_object_id')
+    readonly_fields = ('claimed_amount', 'event_environment')
+
+    @admin.display(description='Importe declarado', ordering='claimed_amount_minor')
+    def claimed_amount(self, obj):
+        return monetary_amount(obj.claimed_amount_minor, obj.claimed_currency)
+
+    @admin.display(description='Ambiente del evento', ordering='environment')
+    def event_environment(self, obj):
+        return recorded_environment(obj.environment)
 
 
-class FinancialVerificationAdmin(StoreReadOnlyAdmin):
+class FinancialVerificationAdmin(FinancialDisplayAdmin):
     list_display = ('order', 'state', 'reason_code', 'exception_category',
-                    'paid_at', 'checked_at', 'applied_at')
+                    'contract_amount', 'persistent_environment', 'paid_at', 'checked_at', 'applied_at')
     list_filter = ('state', 'environment', 'checked_at')
     search_fields = ('session_id', 'payment_intent_id', 'order__buyer_email')
 
@@ -250,6 +286,7 @@ class FinancialInvestigationAdmin(admin.ModelAdmin):
     form = FinancialInvestigationAdminForm
     actions = None
     list_display = ('id', 'kind', 'order', 'attempt_reference', 'session_reference',
+                    'investigation_environment',
                     'provider_event', 'state', 'reason_code', 'exception_category',
                     'result_code', 'hold_active', 'requested_at', 'finished_at')
     list_filter = ('kind', 'state', 'hold_active', 'requested_at')
@@ -286,6 +323,14 @@ class FinancialInvestigationAdmin(admin.ModelAdmin):
         attempt = self._attempt(obj)
         return (attempt.checkout_session_id if attempt else
                 obj.provider_event.external_object_id if obj.provider_event_id else '—')
+
+    @admin.display(description='Ambiente de la operación')
+    def investigation_environment(self, obj):
+        if obj.order_id:
+            return recorded_environment(obj.order.environment)
+        if obj.provider_event_id:
+            return recorded_environment(obj.provider_event.environment)
+        return recorded_environment(None)
 
     @admin.display(description='Clasificación')
     def exception_category(self, obj):
