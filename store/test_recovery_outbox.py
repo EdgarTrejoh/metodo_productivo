@@ -501,7 +501,7 @@ class RecoveryOutboxTests(TransactionTestCase):
         self.assertEqual(len(mail.outbox), 0)
         self.assertEqual(drain_recovery_outbox(), 1)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn(str(right.order.public_id), mail.outbox[0].body)
+        self.assertIn(f'Referencia de compra: {format_commercial_reference(right.order.public_id)}', mail.outbox[0].body)
         self.assertEqual(DeliveryEntitlement.objects.filter(order=right.order).count(), 1)
 
     def test_worker_initial_notice_races_with_recovery_without_individual_gen_two(self):
