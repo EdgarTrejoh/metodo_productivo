@@ -38,8 +38,15 @@ jobs:
         run: |
           set -euo pipefail
           python manage.py shell -c "from django.db import connection; assert connection.vendor == 'postgresql', 'Las pruebas concurrentes requieren PostgreSQL'"
-          output=$(python manage.py test leads.test_lead_magnet.ConcurrentAccessTests 2>&1)
+          if output=$(python manage.py test leads.test_lead_magnet.ConcurrentAccessTests 2>&1); then
+            test_status=0
+          else
+            test_status=$?
+          fi
           printf '%s\n' "$output"
+          if [ "$test_status" -ne 0 ]; then
+            exit "$test_status"
+          fi
           grep -Fq 'Ran 2 tests' <<< "$output"
           grep -Fxq 'OK' <<< "$output"
       - run: python manage.py test leads.test_lead_magnet
