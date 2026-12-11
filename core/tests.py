@@ -295,7 +295,7 @@ class AboutPageTests(TestCase):
         content = response.content.decode()
         self.assertLess(content.index('about-founder'), content.index('about-audience'))
         self.assertLess(content.index('about-audience'), content.index('about-method'))
-        self.assertContains(response, 'Soy Edgar Trejo. Durante más de 25 años trabajé en banca, crédito hipotecario y análisis financiero')
+        self.assertContains(response, 'Soy Edgar Trejo. Durante más de 25 años trabajé en banca, crédito hipotecario y análisis financiero: diseñé productos de crédito, analicé mercados y convertí datos en propuestas concretas.')
         self.assertContains(response, f'href="{reverse("contact")}">Escríbenos')
         self.assertNotContains(response, 'Empieza por lo que necesitas hoy.')
         self.assertContains(response, '<span aria-current="page">Acerca de</span>')

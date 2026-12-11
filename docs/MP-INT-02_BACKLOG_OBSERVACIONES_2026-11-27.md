@@ -1,5 +1,7 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+**BL-06C.3 (11-dic-2026):** respaldo BL06C2 verificado íntegro antes de Git; rama candidata dedicada `codex/bl06c3-reconciled-candidate` creada desde el laboratorio, conservando `main` e integrado. Se incorporó únicamente una aserción editorial inequívocamente compatible de `main` (prueba focalizada 1/1); los demás cambios divergentes y 1,125 no rastreados siguen preservados para selección posterior, sin incorporar artefactos ni secretos. La publicación Docker 8777/8778 funciona dentro de la red de contenedores, pero no desde Windows; reserva operativa pendiente antes de BL-06C.4. No cambian estados de observaciones ni reservas de producción.
+
 ## BL-06A — Conciliación de las 34 observaciones y cierre local BL-05 (10 de diciembre de 2026)
 
 El promotor aceptó concluir BL-05 **en alcance local**. La matriz original de 34 filas, más abajo, incorpora una columna de estado conciliado: 23 cerradas con evidencia, una cerrada con reserva expresa (OBS-14, alcance funcional), cinco parcialmente atendidas (OBS-02/03/25/29/34), una pendiente para staging (OBS-04), una pendiente de decisión (OBS-05), una transferida a otro esfuerzo (OBS-07) y dos abiertas (OBS-06/15). No se infiere aceptación de controles de producción por el cierre local.
