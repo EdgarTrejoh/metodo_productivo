@@ -1,5 +1,7 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+**BL-06C.4 (11-dic-2026):** regresión integral PostgreSQL del SHA `ab267642` con 422/422 pruebas ejecutadas: 421 aprobadas, un fallo, cero errores u omisiones, salida 1. El fallo único es la expectativa de UUID técnico en `test_granted_right_without_access_is_materialized_for_recovery`, anterior a la referencia comercial incorporada a los correos; se propone corregir esa aserción sin debilitar el caso, sujeto a autorización y nueva acreditación. JavaScript 5/5 y controles `check`, migraciones, esquema y diff conformes. BL-06C.4 **no acredita** todavía el cierre de regresión ni autoriza BL-06C.5; se conserva la evidencia y la reserva Windows–Docker. No cambian estados de las 34 observaciones ni reservas de staging/producción.
+
 **BL-06C.3 (11-dic-2026):** respaldo BL06C2 verificado íntegro antes de Git; rama candidata dedicada `codex/bl06c3-reconciled-candidate` creada desde el laboratorio, conservando `main` e integrado. Se incorporó únicamente una aserción editorial inequívocamente compatible de `main` (prueba focalizada 1/1); los demás cambios divergentes y 1,125 no rastreados siguen preservados para selección posterior, sin incorporar artefactos ni secretos. La publicación Docker 8777/8778 funciona dentro de la red de contenedores, pero no desde Windows; reserva operativa pendiente antes de BL-06C.4. No cambian estados de observaciones ni reservas de producción.
 
 ## BL-06A — Conciliación de las 34 observaciones y cierre local BL-05 (10 de diciembre de 2026)
