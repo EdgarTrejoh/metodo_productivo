@@ -114,7 +114,7 @@ services:
   maintenance:
     profiles: ["maintenance"]
     build: .
-    env_file: .env.docker
+    env_file: ${MP_LOCAL_ENV_FILE:-.env.docker}
     environment:
       DB_ENGINE: postgresql
       PGHOST: db
