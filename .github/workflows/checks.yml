@@ -32,6 +32,39 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
+      - name: Aprovisionar rol web mínimo en PostgreSQL efímero
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          with psycopg.connect(
+              host=os.environ["PGHOST"],
+              port=os.environ["PGPORT"],
+              dbname=os.environ["PGDATABASE"],
+              user=os.environ["PGUSER"],
+              password=os.environ["PGPASSWORD"],
+              autocommit=True,
+          ) as connection:
+              with connection.cursor() as cursor:
+                  cursor.execute(
+                      "SELECT 1 FROM pg_roles WHERE rolname = %s",
+                      ("mpint02_web",),
+                  )
+                  if cursor.fetchone() is None:
+                      cursor.execute(
+                          "CREATE ROLE mpint02_web NOLOGIN NOINHERIT "
+                          "NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                          "NOREPLICATION NOBYPASSRLS"
+                      )
+                  cursor.execute(
+                      "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, "
+                      "rolreplication, rolbypassrls FROM pg_roles "
+                      "WHERE rolname = %s",
+                      ("mpint02_web",),
+                  )
+                  assert cursor.fetchone() == (False,) * 6
+          PY
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - name: Concurrencia de descargas obligatoria en PostgreSQL
