@@ -1,5 +1,41 @@
 # MP-INT-02 — Backlog de observaciones y diagnóstico BL-01
 
+## Incidencias UAT del 14 de diciembre de 2026
+
+El promotor aceptó la normalización operativa local y el recorrido funcional documentado en el [anexo E2E](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026). Estas incidencias se **concilian** con reservas existentes; no son siete defectos adicionales ni cierran observaciones por inferencia. Ninguna requiere reabrir la normalización aceptada.
+
+| UAT | Estado y conciliación | Salida pendiente |
+| --- | --- | --- |
+| UAT-01 — E/S de autoreload | Nueva manifestación del riesgo de continuidad/E/S ya registrado en BL-06C.2; servicio recuperado con contenedores existentes | Diagnóstico causal y contención operativa antes de staging; no confundir recuperación con corrección de causa raíz. |
+| UAT-02 — avisos internos de contacto | O-04 y operación A-07; formulario y bandeja sí aceptados | Configurar y acreditar destino, entrega, fallo y seguimiento en staging. |
+| UAT-03 — transición automática | Misma reserva OBS-15 | Observar `pendiente→confirmado` y cese del polling sin recarga; no se acreditó específicamente el 14-dic. |
+| UAT-04 — reenvío auténtico | Misma reserva OBS-04/17 | Reenviar el mismo webhook TEST auténtico en staging autorizado y comprobar ausencia de segundo derecho/correo/cobro. La segunda compra acredita recepción normal, no duplicado. |
+| UAT-05 — visual | OBS-07, estética residual OBS-14 y cinco variantes preservadas | Selección y homologación visual con aceptación; no se modificó diseño. |
+| UAT-06 — secreto de firma | Riesgo de secreto expuesto ya señalado en BL-06C; el valor no se reproduce | Tratar como potencialmente comprometido; rotar el listener TEST y configuración protegida, acreditar compatibilidad y evaluar revocación en otros destinos antes de nuevos webhooks/staging. La sincronización del 14-dic no acredita esa rotación completa. |
+| UAT-07 — Admin | Reserva de permisos/frontera administrativa ya documentada | Matriz de perfiles, permisos y excepciones financieras en staging; la aceptación funcional del promotor es favorable con reservas. |
+
+## Riesgos y gates para el 18 de enero de 2027 — corte 14-dic-2026
+
+Probabilidad e impacto son estimaciones cualitativas para priorizar, no frecuencias medidas. **Visual** indica si impide iniciar la corrección visual; **staging**, **lanzamiento** y **LIVE** indican el gate principal. Un riesgo puede afectar más de un gate. La aceptación funcional local no habilita cobros reales.
+
+| Riesgo real; evidencia | Prob. / impacto y consecuencia | Acción y responsable sugerido | Momento y gate |
+| --- | --- | --- | --- |
+| Secreto TEST quizá visible en captura; UAT-06 y antecedente BL-06C | Media / alta; firmas falsificables en el entorno afectado y pérdida de confianza en evidencia | Rotar, verificar igualdad CLI/web sin mostrar valor, evaluar revocación externa; seguridad y operación | Antes de nuevos webhooks y staging; **visual: no**, **staging: sí**, **lanzamiento: sí** |
+| E/S durante autoreload `/app/leads/locale`; UAT-01, recuperado sin causa | Media / alta; caída local y riesgo de repetición durante pruebas | Conservar traza privada, diagnosticar almacenamiento/montaje y definir alerta/recuperación; infraestructura | En paralelo a visual, antes de staging estable; **visual: condicional**, **staging: sí** |
+| Notificación interna de contacto sin acreditar; UAT-02/O-04 | Alta / media; solicitudes pueden quedar sin atención oportuna | Configurar destino, envío y estado de fallo con correo real; operación y desarrollo | Staging y lanzamiento; **visual: no** |
+| Polling de confirmación sin prueba visible específica; UAT-03/OBS-15 | Media / media; comprador podría ver estado pendiente pese a pago confirmado | Observar transición y cese terminal en navegador con operación controlada; QA y tienda | Staging; **LIVE: sí**, visual puede avanzar |
+| Duplicado auténtico de webhook no reproducido; UAT-04/OBS-04/17 | Baja-media / alta; riesgo de avisos o derechos duplicados, aunque pruebas sintéticas pasan | Reenvío auténtico autorizado con inventarios antes/después; QA y finanzas | Staging; **LIVE: sí** |
+| Perfiles/permisos y facultades web de descarga no exhaustivos; UAT-07 y BL-06C | Media / alta; acceso o mutación indebida | Matriz de roles y pruebas negativas, revisión de frontera administrativa; seguridad y QA | Antes de exposición de Admin en staging y lanzamiento; **visual: no** |
+| Almacenamiento/correo productivos y O-02 sin desplegar | Alta / alta; venta sin entrega fiable, pérdida de medios o indisponibilidad | Decidir y desplegar dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, monitoreo y recuperación; infraestructura y promotor | Inmediato; **staging y lanzamiento: sí** |
+| Aviso, retención, fiscalidad, soporte y autorización LIVE pendientes | Alta / alta; exposición legal/comercial y atención insuficiente | Cerrar decisiones jurídicas, fiscales, servicio y gate de promoción; promotor, jurídico y finanzas | Antes de lanzamiento/cobros LIVE; **visual: no** |
+| Orden histórica reservada y eventos sin atribución, política de vigencia/SMTP incierto; OBS-02/25/29/34 | Media / alta; decisiones financieras o entregas ambiguas | Resolver por expediente específico sin modificar operaciones históricas en este cierre; finanzas y producto | Staging antes de LIVE; **visual: no** |
+| Archivo comercial no validado estructuralmente y datos TEST sintéticos | Media / alta; archivo incorrecto vendido o contaminación productiva | Validar producto/versión y excluir transacciones sintéticas del traslado; producto, seguridad y operación | Staging y lanzamiento comercial; **visual: no** |
+| Respaldo en la misma unidad física y reversión parcial posible | Media / alta; recuperación incompleta ante fallo de C: o migración | Copia independiente, ensayo de recuperación y plan de reversión antes de corte; infraestructura | Antes de staging con datos y lanzamiento; **visual: no** |
+
+**Oportunidades de mejora que no son bloqueantes por sí solas:** variantes editoriales no seleccionadas, detalles cosméticos fuera del recorrido aprobado y ampliaciones de contenido posteriores. Su selección puede hacerse dentro de la homologación visual; no sustituye los gates anteriores. El objetivo de portal, Admin y tienda comercial el 18-ene es **condicionado**, con decisiones y ejecución paralela inmediatas. Una apertura informativa sin tienda es contingencia sólo si un bloqueante real impide el escenario objetivo.
+
+---
+
 ## BL-06C.5 — Cierre de integración funcional local (11 de diciembre de 2026)
 
 **Dictamen técnico local: CONCLUIDO CON RESERVAS.** El SHA funcional `a28c735a28446e6b093eb917c9b186fea97c2bba` queda identificado por la etiqueta Git **local anotada** `mp-int-02-local-functional-2026-12-11` (objeto etiqueta `4749b89e2cf99d4bcc6cc128e2ae2e5c5acd4865`); no representa versión de producción. La rama candidata conserva la historia y el commit `8881853` posterior al SHA probado es exclusivamente documental. La primera regresión de 421/422, su fallo de aserción y la corrección focalizada permanecen acreditados; la corrida posterior aprobó 422/422 PostgreSQL y 5/5 JavaScript, ambas con salida 0. La evidencia y hashes se detallan en el anexo técnico. No hubo merge a `main`, push ni despliegue.

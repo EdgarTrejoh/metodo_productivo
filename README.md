@@ -1,4 +1,35 @@
-# Método Productivo — portal Fase A en desarrollo
+# Método Productivo — operación local y estado vigente
+
+**Corte: 14 de diciembre de 2026.** La raíz Git y de ejecución es esta carpeta `metodo_productivo/`. El entorno integrado de aceptación usa Docker Compose `mpint02integration`, PostgreSQL 16, portal/Admin en `127.0.0.1:8777` y Mailpit en `127.0.0.1:8778`. El portal, el Admin y la tienda con Stripe **TEST** fueron aceptados funcionalmente por el promotor con reservas; no hay despliegue ni cobros LIVE. Véanse el [estado y dictamen](docs/ESTADO.md), la [matriz de aceptación](docs/MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026) y el [backlog vigente](docs/MP-INT-02_BACKLOG_OBSERVACIONES_2026-11-27.md).
+
+La configuración sensible reside fuera de OneDrive, en un archivo protegido bajo AppData local. `.env` contiene únicamente el puntero `MP_LOCAL_ENV_FILE`; no copiar el archivo protegido, secretos, correos ni enlaces privados al repositorio. `scripts/compose_local.ps1` valida ubicación y ACL y pasa el archivo a Compose. El commit local de infraestructura `7122108` incorpora este mecanismo. El antiguo `start-local.ps1` y las instrucciones históricas más abajo usan `.env.docker` y no son el procedimiento vigente para el entorno integrado.
+
+### Operación autónoma del entorno integrado
+
+Ejecutar desde esta carpeta en PowerShell. Los comandos `ps` y `logs` son de consulta; revisar los registros en privado porque pueden contener datos de operación.
+
+```powershell
+.\scripts\compose_local.ps1 ps
+.\scripts\compose_local.ps1 logs --tail 80 web finance db mailpit
+.\scripts\compose_local.ps1 up -d db mailpit web finance
+.\scripts\compose_local.ps1 stop finance web mailpit db
+```
+
+`up -d` y `stop` conservan los volúmenes existentes. El arranque y la recuperación de los contenedores existentes se aceptaron el 14 de diciembre; esta secuencia completa y el apagado ordenado no se reejecutaron durante este cierre documental. Finance es el servicio de conciliación: consultar su estado con `ps`, iniciar con `.\scripts\compose_local.ps1 up -d finance`, detener con `.\scripts\compose_local.ps1 stop finance` y revisar sus registros con `logs --tail 80 finance`. No ejecutar comandos de conciliación manual sobre operaciones históricas sin una decisión específica.
+
+Stripe CLI TEST se usa en una terminal privada independiente. El 14 de diciembre se comprobó la recepción de un evento auténtico con los cuatro tipos permitidos. Para iniciar un listener futuro, con la sesión TEST correcta y la compatibilidad de firma previamente verificada, usar:
+
+```powershell
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired --forward-to http://127.0.0.1:8777/tienda/stripe/webhook/
+```
+
+Detenerlo con `Ctrl+C` en esa misma terminal. La CLI puede mostrar el secreto de firma: no compartir ni conservar esa salida en capturas o registros. La comparación debe realizarse en memoria entre el secreto del listener efectivo y la configuración protegida del contenedor web, mostrando únicamente `coincide/no coincide`; **el procedimiento exacto de comparación autónoma aún requiere validación**. Si no coincide, no enviar eventos hasta sincronizar la configuración protegida y recrear únicamente `web` en una intervención autorizada. Una captura del 14 de diciembre pudo exponer un secreto local: tratarlo como potencialmente comprometido y acreditar su rotación y el alcance de revocación antes de staging.
+
+Ante una interrupción, consultar `ps` y `logs` sin imprimir secretos, comprobar espacio y salud de Docker, y reanudar los contenedores existentes con el helper; verificar `/health/` en 8777 y Mailpit en 8778. El incidente de E/S del autoreload en `/app/leads/locale` quedó recuperado por arranque, **sin causa raíz determinada**. Si reaparece, conservar evidencia privada y escalar a operación antes de repetir cambios de esquema, restauraciones o pruebas comerciales. No usar `down --volumes`.
+
+### Referencia histórica de desarrollo
+
+Las instrucciones siguientes describen el entorno anterior de 8767 y SQLite o configuraciones de prueba aisladas. Se conservan como historia; no sustituyen la operación integrada anterior.
 
 Aplicación Django con Check PyME, calculadora, lead magnet, contenidos, contacto y catálogo de tienda en desarrollo local. La Entrega 1 fue aprobada con salvedades el 17 de octubre de 2026; A-01 sigue en curso. Hay contenidos y textos legales provisionales, y las funciones comerciales productivas permanecen pendientes.
 No está publicada. La aplicación bloquea DJANGO_DEBUG=0 hasta resolver docs/ESTADO.md.

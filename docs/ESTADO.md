@@ -1,3 +1,27 @@
+# Estado integral vigente — 14 de diciembre de 2026
+
+**Objetivo:** lanzamiento el 18 de enero de 2027 con portal, Admin y tienda comercial. **Dictamen:** integración y aceptación funcional local **concluidas con reservas**; staging, preparación productiva y homologación visual siguen pendientes. La normalización operativa local fue aceptada por el promotor y no se reabre. La evidencia automatizada de 422/422 PostgreSQL y 5/5 JavaScript corresponde al candidato del 11 de diciembre, no a una ejecución nueva el día 14. La última CI conocida de GitHub aprobó en `9f4dc0d`; el commit local `7122108` aún no estaba publicado al inicio de este corte. La [matriz E2E](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026) separa la aceptación humana de la consulta de solo lectura de PostgreSQL.
+
+| Componente | Clasificación | Evidencia y límite actual |
+| --- | --- | --- |
+| Arquitectura e infraestructura local | Concluido con reservas | Monolito Django, PostgreSQL 16, Compose `mpint02integration`, web/Finance/Mailpit activos al corte. Incidente de E/S del autoreload recuperado; causa raíz pendiente. |
+| Integración funcional | Concluido con reservas | Código en `main`; 422/422 PostgreSQL y 5/5 JavaScript acreditadas el 11-dic, sin nueva regresión integral. |
+| Portal público | Concluido con reservas | Home, navegación, calculadora, Check/PDF, recurso Excel, contenidos y contacto aceptados por el promotor el 14-dic. Textos legales, contenido y publicación requieren sus gates. |
+| Panel administrativo | Concluido con reservas | Altas editoriales y de producto, archivo/imagen comercial, preparación Stripe TEST y consulta operativa aceptadas; perfiles, permisos y excepciones no agotados. |
+| Tienda y operación financiera TEST | Concluido con reservas | Dos compras TEST confirmadas, total 398.00 MXN sin ingresos reales. La primera se concilió con Finance tras pago sin listener; la segunda recibió webhook auténtico y concesión. Transición automática sin recarga e idempotencia de reenvío auténtico siguen sin acreditación operativa. |
+| Seguridad y privacidad | En ejecución | Configuración sensible protegida fuera de OneDrive; posible exposición de secreto local, permisos, retención, aviso definitivo y operación segura aún requieren cierre. |
+| Documentación | En ejecución | Este corte homologa estado, operación, E2E y backlog; los documentos históricos conservan sus fechas y no se reinterpretan como vigentes. |
+| GitHub y CI | Concluido con reservas | `main` remoto `9f4dc0d` con CI verde al inicio del corte; `main` local `7122108` adelantado. Sin evidencia nueva de CI para ese commit antes de publicar. |
+| Preparación para staging | Pendiente | O-02, dominio, almacenamiento, correo, móvil físico, webhook repetido y observación de polling requieren decisiones y validación. |
+| Preparación para producción | Bloqueado | Falta staging aceptado, privacidad y seguridad, operación de cobro LIVE, soporte y autorización expresa. |
+| Corrección y homologación visual | Pendiente | OBS-07/14 y variantes editoriales/visuales preservadas; no se seleccionaron ni aplicaron en este cierre. |
+
+**Siguiente paso recomendado:** iniciar la corrección y homologación visual con alcance delimitado, tras un control breve de seguridad que retire el secreto local potencialmente expuesto del uso activo y confirme el mecanismo de comparación de firma sin revelarlo. La normalización operativa ya aceptada no necesita repetirse. La investigación de E/S debe tener responsable y criterio de escalamiento, y puede avanzar en paralelo si el ambiente permanece estable. Esta recomendación **no ejecuta** la intervención de seguridad ni el trabajo visual. Criterio de salida previo a un nuevo webhook TEST: secreto nuevo vigente en CLI y web, firma compatible acreditada sin mostrar valores y revocación anterior evaluada. Esfuerzo orientativo: medio día a un día de operación/seguridad, sujeto a acceso y alcance real de la exposición.
+
+**Viabilidad del 18-ene-2027:** condicionada y ajustada, no acreditada hoy. Para el escenario objetivo son indispensables el cierre visual, staging completo con pagos y entrega, secreto/privacidad, correo y almacenamiento productivos, controles financieros pendientes, operación y soporte, pruebas de aceptación y autorización LIVE. Una apertura solo informativa es contingencia ante un bloqueante real, no sustituto del objetivo. El detalle de riesgos, responsables y gates está en el [backlog consolidado](MP-INT-02_BACKLOG_OBSERVACIONES_2026-11-27.md#riesgos-y-gates-para-el-18-de-enero-de-2027--corte-14-dic-2026); el [plan](PLAN_TRABAJO.md#corte-operativo-y-ruta-al-18-de-enero-de-2027--14-de-diciembre-de-2026) organiza la secuencia. Ningún cierre local autoriza despliegue ni cobros LIVE.
+
+---
+
 # Bloque inicial B0 - 16 oct 2026
 
 Fuente: Concepto v0.8, BRD v0.6, arquitectura v0.5, Check v1.3 y catálogo v0.1.

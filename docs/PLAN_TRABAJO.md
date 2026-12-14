@@ -1,5 +1,23 @@
 # Plan de trabajo y seguimiento — Método Productivo
 
+## Corte operativo y ruta al 18 de enero de 2027 — 14 de diciembre de 2026
+
+**Escenario objetivo:** portal, Admin y tienda comercial operativos; la apertura únicamente informativa es contingencia ante un bloqueante real. La integración funcional y normalización operativa local fueron aceptadas por el promotor con reservas. El 14-dic aceptó Home, calculadora de cuatro escenarios, Check y PDF, Excel gratuito, contenidos, contacto, administración y dos compras Stripe TEST por 398.00 MXN agregados. La segunda tuvo webhook auténtico; la primera requirió conciliación posterior con Finance. Véase la [matriz de aceptación](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026). No hubo ingreso real ni habilitación LIVE.
+
+| Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
+| --- | --- | --- | --- |
+| Contención del secreto local potencialmente expuesto | Rotación y alcance de revocación acreditados; firma CLI/web compatible sin revelar valores | Seguridad y operación | Pendiente; antes de nuevos webhooks y staging |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | Pendiente; puede iniciar tras el control breve del secreto |
+| Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
+| Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
+| Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
+| Gate jurídico y comercial | Avisos/retención, fiscalidad, soporte, productos/precios, política de vigencia y autorización LIVE expresas | Promotor, jurídico, finanzas y operación | Pendiente; bloquea lanzamiento comercial |
+| Corte de lanzamiento | CI del SHA candidato, humo de portal/Admin/compra/entrega, respaldo y plan de incidente, aceptación conjunta | Producto, QA y operación | Pendiente |
+
+La viabilidad del 18-ene-2027 es **condicionada**: el plazo requiere decisiones de infraestructura, privacidad y comercio de inmediato y trabajo paralelo donde no exista dependencia. Pueden diferirse las variantes visuales no seleccionadas, mejoras cosméticas no críticas, pruebas de espera real de 14 días y ampliaciones editoriales que no afecten contenido aprobado. No pueden diferirse seguridad del secreto, staging, correo/archivo productivos, aceptación del pago y entrega, ni autorización LIVE. Este corte no inicia ninguna corrección.
+
+Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
+
 **Actualizado:** 9 de noviembre de 2026 (objetivo comercial de lanzamiento; se conservan los cortes y decisiones anteriores)
 **Punto de partida:** bloque local B0 del Check PyME v1.3 y estructura pública del portal pendiente.
 

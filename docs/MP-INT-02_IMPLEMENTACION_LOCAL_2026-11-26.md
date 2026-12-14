@@ -1,5 +1,28 @@
 # MP-INT-02 — Versión candidata integrada en entorno aislado
 
+## Aceptación operativa del promotor — 14 de diciembre de 2026
+
+La normalización operativa local fue aceptada y no se reabre. Esta sección registra la aceptación humana realizada con acompañamiento de ChatGPT; **no es una nueva ejecución automatizada**. Las 422/422 pruebas PostgreSQL y 5/5 JavaScript corresponden a la acreditación del 11-dic. La matriz técnica histórica de 23 casos permanece debajo como evidencia de su fecha. El entorno vigente es `mpint02integration`, PostgreSQL 16 con `store.0024`, web/Admin 8777, Mailpit 8778 y configuración sensible en AppData protegido. La consulta de estado del 14-dic encontró web y Finance activos, base y Mailpit saludables; no se levantaron contenedores nuevos.
+
+| Recorrido E2E vigente | Resultado humano del 14-dic | Corroboración y reserva |
+| --- | --- | --- |
+| Home y navegación | Aceptados | No equivale a barrido automatizado de todos los destinos. |
+| Punto de equilibrio | Cuatro escenarios aceptados: margen positivo, redondeo, margen cero y margen negativo | Aceptación funcional, sin cerrar medición transversal O-08. |
+| Check PyME y PDF | Recorrido completo, 3/16 puntos, resultado 19/100, PDF generado y abierto; aceptación expresa | No sustituye validación jurídica ni de accesibilidad integral. |
+| Recurso gratuito | Solicitud de Mapa de Caja PyME v0.3, correo en Mailpit, enlace privado, Excel descargado y abierto; cuota 3→2 | Correo y archivo de producción siguen pendientes. No se conserva el enlace en Git. |
+| Contenidos y contacto | Artículo y video nuevos publicados desde Admin, visibles; reproducción integrada observada. Comentario y solicitud recibidos en bandeja | Avisos internos de contacto aún no configurados/acreditados. |
+| Admin | Aceptadas altas editoriales y de producto, imagen/archivo comercial, preparación Product/Price Stripe TEST, compras y snapshots | Favorable con reservas: falta revisión exhaustiva de perfiles, permisos y excepciones financieras. |
+| Primera compra TEST | Pago con Finance y CLI inicialmente detenidos; conciliación posterior, derecho y correo, XLSX auténtico abierto, recuperación con invalidación del enlace previo y cuota 2/3 utilizada | Registro local corroborado como orden pagada TEST con importe de 199.00 MXN. No hubo webhook en tiempo real. |
+| Segunda compra TEST | Operación deliberada con servicios activos; `checkout.session.completed` auténtico recibido por CLI, HTTP 200, confirmación y derecho | Consulta PostgreSQL `BEGIN READ ONLY`: orden persistente `paid`, TEST, 199.00 MXN; evento vinculado `applied`, sin conflictos; verificación financiera `applied` y derecho activo de 3/3 al corte. El aviso inicial consta como enviado; no se observó descarga de esta segunda orden. |
+
+**Total comercial de la jornada:** dos compras TEST confirmadas por 398.00 MXN; no son ingresos reales. No se publican aquí referencias de compras, UUID, Event/Session/PaymentIntent, correos, tokens ni enlaces de entrega. La primera compra conservó vigencia de 14 días y una descarga restante al cierre observado por el promotor. La segunda conserva un derecho de 14 días desde el pago. No se repitieron compras ni se generaron eventos para este corte documental.
+
+**Límite de la corroboración financiera:** el evento de la segunda compra está clasificado como `applied` con motivo `provider_requery_required`: la recepción firmada aportó evidencia, y la autoridad financiera dependió de la reconsulta y verificación de Finance, no de la respuesta HTTP ni del retorno. El registro financiero está `applied`; el derecho está activo. Esto **no** acredita una transición automática visible sin recarga ni idempotencia de un reenvío auténtico del mismo evento. La configuración de firma del listener y el web se sincronizó el 14-dic y se recreó sólo web. La CLI requirió sus cuatro eventos explícitos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` y `checkout.session.expired`. No se reproduce el secreto; la posible exposición en una captura se trata en el [backlog](MP-INT-02_BACKLOG_OBSERVACIONES_2026-11-27.md#incidencias-uat-del-14-de-diciembre-de-2026).
+
+El error de E/S durante autoreload en `/app/leads/locale` causó indisponibilidad local; el ambiente se recuperó arrancando los contenedores existentes. La causa raíz sigue pendiente. La operación autónoma vigente está en el [README](../README.md#operación-autónoma-del-entorno-integrado). Los procedimientos de comparación de firma y apagado completo se documentan allí con sus límites de validación. El presente cierre no cambia código, migraciones, datos financieros históricos ni diseño.
+
+---
+
 ## BL-06C.5 — Consolidación funcional local (11 de diciembre de 2026)
 
 **Dictamen: CONCLUIDO CON RESERVAS, pendiente de aceptación final del promotor.** El candidato funcional `a28c735a28446e6b093eb917c9b186fea97c2bba` se identificó mediante la etiqueta Git local anotada `mp-int-02-local-functional-2026-12-11` (objeto `4749b89e2cf99d4bcc6cc128e2ae2e5c5acd4865`), marcada expresamente como TEST local y no autorizada para producción. El commit posterior `88818539f02f7bcb8d0e700c078ee9bc4b369c0d` sólo modificó este anexo y el backlog; el cierre documental BL-06C.5 tampoco cambia código, pruebas ni migraciones. La rama candidata es `codex/bl06c3-reconciled-candidate`; `main` y el integrado operativo permanecen sin fusionar. Los cinco archivos de selección editorial/visual de `main` y sus copias protegidas siguen pendientes, según la matriz de reconciliación de BL-06C.3.

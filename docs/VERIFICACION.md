@@ -1,5 +1,7 @@
 # Verificación local - B0
 
+**Vigencia (14-dic-2026):** este archivo conserva verificaciones históricas por fecha. La aceptación humana vigente del portal, Admin y dos compras Stripe TEST, con consulta de solo lectura de la segunda orden, se registra en la [matriz E2E MP-INT-02](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026). Las 422/422 pruebas PostgreSQL y 5/5 JavaScript fueron ejecutadas el 11-dic; la consulta y actualización documental del 14-dic no repitieron la regresión. Los puertos 8767/8768 de las secciones inferiores corresponden a cortes anteriores; el entorno integrado vigente usa 8777/8778.
+
 ## O08-FIX-01 — correcciones de analítica local (3 nov 2026; aceptado en alcance local)
 
 **Aceptación:** el promotor autorizó el cierre técnico y funcional local de O08-01 y O08-FIX-01 el 3-nov-2026. Esta aceptación no cierra O-08/O-09, A-01 ni A-02 y no autoriza despliegue.
