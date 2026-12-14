@@ -1,0 +1,96 @@
+/* DV-D03 · Herramientas V04-E. Esta hoja solo se carga en /herramientas/. */
+.site-main.tools-main {
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+.site-nav a[aria-current="location"] {
+  text-decoration: none;
+  box-shadow: inset 0 -3px 0 var(--green);
+}
+.tools-shell {max-width:1240px; margin:0 auto; padding:0 28px}
+.tools-main .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.tools-main :is(h1,h2) {font-family:inherit; font-weight:700; line-height:1.12}
+.tools-main p {margin:0}
+
+/* Portada interior */
+.tools-hero {
+  background:var(--navy);
+  color:#fff;
+  padding:64px max(28px,calc((100% - 1184px)/2)) 68px;
+}
+.tools-hero .eyebrow {font-weight:700; letter-spacing:.09em; color:#9cebdd; margin-bottom:10px}
+.tools-hero h1 {
+  color:#fff;
+  max-width:850px;
+  font-size:clamp(2.45rem,4vw,3.65rem);
+  letter-spacing:-.045em;
+  line-height:1.08;
+  margin:12px 0 18px;
+}
+.tools-hero h1 span {display:block; color:var(--mint)}
+.tools-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem}
+
+/* Tarjetas y etiquetas */
+.tools-body {padding-top:32px}
+.tools-body h2 {letter-spacing:-.025em}
+.tools-body p {line-height:1.65}
+.tools-body .small-status {color:var(--muted); font-weight:600; background:none; padding:0}
+.tools-body :is(.tool-feature,.copilot-card,.diagnostic-card) {
+  border-radius:5px;
+  border-top:3px solid var(--green);
+}
+.tool-feature-main h2 {margin:18px 0 12px}
+.tool-feature-main p {margin-bottom:22px}
+.tool-feature-main .tool-action {margin-top:0}
+.tool-feature-aside {background:var(--green-soft)}
+.tool-feature-aside ol {list-style:decimal-leading-zero; padding-left:30px; margin:14px 0 16px}
+.tool-feature-aside li {padding:10px 0; border-bottom:1px solid var(--border)}
+.quiet-note {font-size:.8rem; color:#355f61}
+.tools-body .copilot-card {border-top-color:#8ba5b0; margin-top:24px}
+.tools-body .copilot-card-note {margin-top:10px}
+.tools-body .copilot-card-visual {display:grid; place-items:center}
+.tools-body .copilot-card-visual img {
+  width:min(100%,240px);
+  aspect-ratio:1;
+  object-fit:contain;
+  border-radius:5px;
+}
+.tools-body .diagnostic-card {margin-top:24px; padding:28px 32px; background:#effaf6}
+.diagnostic-card h2 {font-size:1.6rem}
+.diagnostic-card p {font-size:.95rem}
+
+/* El enlace externo mantiene el marcado compartido con Contenidos. */
+.tools-body .tool-action {
+  min-height:46px;
+  border:1px solid transparent;
+  border-radius:5px;
+  font-weight:700;
+  transition:background .16s;
+}
+.tool-feature .tool-action {background:var(--green); color:#052b25}
+.tool-feature .tool-action:hover {background:var(--mint); color:#052b25}
+.copilot-card--tool .tool-action {background:#fff; border-color:#007a63; color:var(--navy)}
+.copilot-card--tool .tool-action:hover {background:#e6f8f3; color:var(--navy)}
+.tool-action-navy {background:var(--navy); color:#fff}
+.tool-action-navy:hover {background:#0b497e}
+
+@media (max-width:1050px) {
+  .tools-hero {padding:48px 28px}
+}
+@media (max-width:760px) {
+  .tools-shell {padding-inline:16px}
+  .tools-hero {padding:36px 18px 42px}
+  .tools-hero h1 {font-size:clamp(2.2rem,8vw,3rem)}
+  .tools-body {padding-top:20px}
+  .tools-body .copilot-card {gap:24px}
+  .tools-body .diagnostic-card {padding:24px}
+  .tools-body .tool-action {width:100%}
+}
+@media (prefers-reduced-motion:reduce) {
+  .tools-body .tool-action {transition:none}
+}

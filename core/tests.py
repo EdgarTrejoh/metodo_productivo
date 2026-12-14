@@ -278,8 +278,8 @@ class EditorialStateTests(TestCase):
                     self.assertNotContains(response, label)
                 self.assertContains(response, 'Entorno de desarrollo')
         response = self.client.get(reverse('tools'))
-        self.assertContains(response, 'Calcula el punto de equilibrio de tu negocio.')
-        self.assertContains(response, 'Descubre cuántas unidades de un producto o servicio necesitas vender al mes para cubrir sus costos.')
+        self.assertContains(response, 'Herramientas para <span>entender mejor tus números.</span>')
+        self.assertContains(response, 'Calculadoras y aplicaciones para comprender tus finanzas, explorar la economía y evaluar la gestión de tu negocio.')
 
 class AboutPageTests(TestCase):
     def test_about_content_and_routes(self):

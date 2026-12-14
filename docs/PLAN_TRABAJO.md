@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 y HV-02 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01, HV-02 y HV-03 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -22,8 +22,9 @@
 | HV-01 · PU-01 · Home V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | Cerrada por visto bueno expreso del promotor |
 | HV-01 · Cabecera, logotipo, navegación, pie e Inter | **E1 · Aceptados el 14-dic-2026** en el alcance compartido de Home | Se conserva la presentación interior de las demás vistas |
 | HV-02 · PU-02 · Acerca de V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-02) |
-| PU-03–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 23 pantallas fuera de los cierres HV-01 y HV-02 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de HV-01 y HV-02 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-03 · PU-03 · Herramientas V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-03) |
+| PU-04–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 22 pantallas fuera de los cierres HV-01 a HV-03 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-03 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -59,7 +60,25 @@ Resultados conservados de la integración, sin repetir pruebas locales durante e
 - Los 22 enlaces mostraron foco visible por teclado. Se verificaron el salto al contenido, las tarjetas con enlace extendido, el movimiento reducido y las cinco rutas del contenido (HTTP 200).
 - Pasaron 4 de 4 pruebas focalizadas de Django en SQLite en memoria. Las tres capturas completas de Home coincidieron con las aceptadas en HV-01. Los componentes compartidos permanecen intactos.
 
-UAT-05 sigue abierta para las demás pantallas. HV-03 requiere instrucción expresa del promotor.
+### Evidencia de HV-03
+
+El 14 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Herramientas V04-E (PU-03). Aceptó expresamente la imagen real de Inflación Copilot MX, el pie de página de HV-01, el indicador activo de Herramientas (`aria-current="location"` con subrayado verde) y la conservación de los destinos funcionales y componentes compartidos.
+
+La referencia es DV-D03 de la línea visual v1.6. La huella SHA-256 de `MP_Tools_V04-E.html` verificada durante la integración fue `1725ab69ed4e246fd55656b0dee758fcef3e913545bc51e502ff3186dc7c4efd`. Base `a0a052d2fd7a9de39a99169bc4664886da29f39e`, entorno local `mpint02integration`, ruta `/herramientas/`.
+
+| Ventana en Chrome | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Captura](../qa_artifacts/hv03-tools-1365x900.png) | [Completa](../qa_artifacts/hv03-tools-1365x900-full.png) |
+| 390 × 844 | [Captura](../qa_artifacts/hv03-tools-390x844.png) | [Completa](../qa_artifacts/hv03-tools-390x844-full.png) |
+| 369 × 545 | [Captura](../qa_artifacts/hv03-tools-369x545.png) | [Completa](../qa_artifacts/hv03-tools-369x545-full.png) |
+
+Se conservan los resultados de la integración sin repetir pruebas locales durante el cierre.
+
+- La cabecera y el contenido hasta el pie coincidieron píxel por píxel con V04-E, excluyendo el recuadro de la imagen real de Copilot. Su posición y tamaño coincidieron con el marcador del prototipo. No hubo desbordamiento en las tres ventanas anteriores ni a 760, 761, 850, 851, 1050 y 1051 px de ancho por 900 px de alto. Las vistas móviles se emularon en Chrome.
+- Se verificaron el foco de los 21 enlaces por teclado, los estados al pasar el puntero y el movimiento reducido. La calculadora (`/herramientas/punto-de-equilibrio/`), [Inflación Copilot MX](https://fluted-oath-477301-c1.web.app/) y Check PyME (`/check-pyme/`) respondieron HTTP 200. Copilot abrió en otra pestaña con `noopener noreferrer`.
+- Pasaron 7 de 7 pruebas focalizadas de Django en SQLite en memoria. Home y Acerca de coincidieron con sus capturas aceptadas en los tres tamaños. Contenidos conservó la variante editorial de Copilot sin cargar `tools.css`.
+
+UAT-05 sigue abierta para las demás pantallas. HV-04 requiere instrucción expresa del promotor.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 

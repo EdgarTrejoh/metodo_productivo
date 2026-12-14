@@ -1,26 +1,48 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Herramientas | Método Productivo{% endblock %}
+{% block meta_description %}Calculadora de punto de equilibrio, Inflación Copilot MX y Check PyME: herramientas para entender mejor tus números.{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'tools.css' %}">{% endblock %}
 {% block main_class %}interior-main tools-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with current='Herramientas' %}
-<section class="interior-intro" aria-labelledby="page-title">
+<div class="tools-shell">
+  {% include 'includes/breadcrumb.html' with current='Herramientas' %}
+</div>
+
+<section class="tools-hero" aria-labelledby="page-title">
   <p class="eyebrow">Herramientas</p>
-  <h1 id="page-title">{{ page.title }}</h1>
-  <p class="interior-lead">{{ page.intro }}</p>
+  <h1 id="page-title">Herramientas para <span>entender mejor tus números.</span></h1>
+  <p class="interior-lead">Calculadoras y aplicaciones para comprender tus finanzas, explorar la economía y evaluar la gestión de tu negocio.</p>
 </section>
-<section class="tool-feature" aria-labelledby="tool-title">
-  <div class="tool-feature-main">
-    <span class="small-status">Calculadora gratuita</span>
-    <h2 id="tool-title">Punto de equilibrio</h2>
-    <p>Una vista mensual para estimar cuántas unidades completas necesitas vender para cubrir los costos de un producto o servicio.</p>
-    <a class="text-link" href="{% url 'break_even' %}">Usar la calculadora <span aria-hidden="true">→</span></a>
-  </div>
-  <div class="tool-feature-aside">
-    <p class="aside-label">Tres datos de partida</p>
-    <ol><li>Costos fijos mensuales</li><li>Precio por unidad</li><li>Costo variable por unidad</li></ol>
-    <p class="quiet-note">Cálculo inmediato en esta página, sin registro ni archivo descargable.</p>
-  </div>
-</section>
-{% include 'includes/inflation_copilot.html' with variant='tool' %}
-<aside class="related-strip" aria-labelledby="diagnostic-title"><div><h2 id="diagnostic-title">Check PyME</h2><p>El Check PyME evalúa prácticas de gestión mediante ocho preguntas. Tiene un propósito distinto al de una calculadora.</p></div><a href="{% url 'entry' %}">Conocer el Check PyME <span aria-hidden="true">→</span></a></aside>
+
+<div class="tools-shell tools-body">
+  <section class="tool-feature" aria-labelledby="tool-title">
+    <div class="tool-feature-main">
+      <span class="small-status">Calculadora gratuita</span>
+      <h2 id="tool-title">Punto de equilibrio</h2>
+      <p>Una vista mensual para estimar cuántas unidades completas necesitas vender para cubrir los costos de un producto o servicio.</p>
+      <a class="tool-action tool-action-primary" href="{% url 'break_even' %}">Usar la calculadora</a>
+    </div>
+    <div class="tool-feature-aside">
+      <p class="aside-label">Tres datos de partida</p>
+      <ol>
+        <li>Costos fijos mensuales</li>
+        <li>Precio por unidad</li>
+        <li>Costo variable por unidad</li>
+      </ol>
+      <p class="quiet-note">Cálculo inmediato, sin registro ni archivo descargable.</p>
+    </div>
+  </section>
+
+  {% include 'includes/inflation_copilot.html' with variant='tool' %}
+
+  <section class="diagnostic-card" aria-labelledby="diagnostic-title">
+    <div>
+      <span class="small-status">Diagnósticos</span>
+      <h2 id="diagnostic-title">Check PyME</h2>
+      <p>Si tienes una PyME, empieza aquí: una primera lectura de tus prácticas de gestión en ocho preguntas.</p>
+    </div>
+    <a class="tool-action tool-action-navy" href="{% url 'entry' %}">Conocer el Check PyME <span aria-hidden="true">→</span></a>
+  </section>
+</div>
 {% endblock %}
