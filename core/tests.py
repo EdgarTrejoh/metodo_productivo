@@ -265,7 +265,7 @@ class EditorialStateTests(TestCase):
         self.assertContains(response, 'data-home-cta="check"', count=2)
         self.assertContains(response, 'Plantilla gratuita')
         self.assertContains(response, f'href="{reverse("blog")}" data-home-cta="content">Explorar contenidos')
-        self.assertContains(response, f'href="{reverse("entry")}" data-home-cta="check">¿Tienes una PyME? Haz el Check PyME')
+        self.assertContains(response, f'href="{reverse("entry")}" data-home-cta="check">Haz el Check PyME')
         self.assertContains(response, f'href="{reverse("store")}" data-home-cta="store">Ver la tienda')
         for name in ('tools', 'resources', 'blog', 'entry', 'store'):
             self.assertContains(response, reverse(name))

@@ -1,58 +1,68 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Método Productivo | Productividad con sentido{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'home.css' %}">{% endblock %}
 {% block main_class %}home-main{% endblock %}
 {% block content %}
-<section class="hero" aria-labelledby="hero-title">
-  <div class="hero-copy">
-    <p class="hero-kicker">MÉTODO PRODUCTIVO · FINANZAS CON CLARIDAD</p>
-    <h1 id="hero-title">Entiende tus finanzas. <span>Decide con más claridad.</span></h1>
+<section aria-labelledby="home-title" class="hero">
+  <div>
+    <p class="hero-kicker">Método Productivo · Finanzas con claridad</p>
+    <h1 id="home-title">Entiende tus finanzas. <span>Decide con más claridad.</span></h1>
     <p class="hero-lead">Artículos, herramientas y guías descargables para personas y negocios, explicados sin tecnicismos y pensados para aplicarse desde hoy.</p>
     <div class="hero-actions">
-      <a class="button" href="{% url 'blog' %}" data-home-cta="content">Explorar contenidos <span aria-hidden="true">→</span></a>
-      <a class="button hero-button-secondary" href="{% url 'entry' %}" data-home-cta="check">¿Tienes una PyME? Haz el Check PyME <span aria-hidden="true">→</span></a>
+      <a class="hero-btn" href="{% url 'entry' %}" data-home-cta="check">Haz el Check PyME <span aria-hidden="true">→</span></a>
+      <a class="hero-btn hero-secondary" href="{% url 'blog' %}" data-home-cta="content">Explorar contenidos <span aria-hidden="true">→</span></a>
     </div>
   </div>
-  <div class="hero-visual" aria-hidden="true">
-    <svg viewBox="0 0 440 270" xmlns="http://www.w3.org/2000/svg">
-      <path d="M70 90 C120 90 120 180 175 180 S230 90 270 90 S320 180 370 180" fill="none" stroke="#68dec7" stroke-width="2" stroke-dasharray="4 7" opacity=".7"/>
-      <circle cx="70" cy="90" r="37" fill="#124a6d" stroke="#8ce9d7" stroke-width="1.5"/>
-      <path d="M62 81a9 9 0 1 1 14 7c-4 3-6 5-6 9m0 7v1" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="175" cy="180" r="37" fill="#124a6d" stroke="#8ce9d7" stroke-width="1.5"/>
-      <path d="M160 191v-10m10 10v-21m10 21v-15m10 15v-27" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
-      <circle cx="270" cy="90" r="37" fill="#124a6d" stroke="#8ce9d7" stroke-width="1.5"/>
-      <circle cx="266" cy="85" r="12" fill="none" stroke="#fff" stroke-width="3"/><path d="m275 94 9 9" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="370" cy="180" r="37" fill="#00a987" stroke="#9cebdd" stroke-width="1.5"/>
-      <path d="m357 180 9 9 18-20" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <g fill="#d7f4ed" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" text-anchor="middle">
-        <text x="70" y="151">Pregunta</text><text x="175" y="240">Datos</text><text x="270" y="151">Análisis</text><text x="370" y="240">Decisión</text>
-      </g>
-    </svg>
-  </div>
+  <ol aria-label="El método en cuatro pasos" class="method-steps">
+    <li><div><b>Pregunta</b><span>Define qué necesitas decidir.</span></div></li>
+    <li><div><b>Datos</b><span>Reúne solo lo que importa.</span></div></li>
+    <li><div><b>Análisis</b><span>Conviértelo en cifras claras.</span></div></li>
+    <li><div><b>Decisión</b><span>Actúa con respaldo.</span></div></li>
+  </ol>
 </section>
-
-<section class="explore-section" id="explorar" aria-labelledby="explore-title">
-  <div class="section-heading section-heading-stack"><p class="eyebrow">Explora el portal</p><h2 id="explore-title">Elige lo que necesitas hoy.</h2></div>
+<section aria-labelledby="explore-title" class="explore-section">
+  <p class="eyebrow">Explora el portal</p>
+  <h2 id="explore-title">Elige lo que necesitas hoy.</h2>
   <div class="feature-grid">
-    <article class="feature-card">
-      <div class="feature-top"><span class="feature-symbol" aria-hidden="true">◈</span><span class="status-pill">Calculadora gratuita</span></div>
-      <h3>Punto de equilibrio</h3><p>Prueba el punto de equilibrio mensual para un producto o servicio.</p>
-      <a href="{% url 'tools' %}" data-home-cta="tools">Conocer la calculadora <span aria-hidden="true">→</span></a>
-    </article>
-    <article class="feature-card">
-      <div class="feature-top"><span class="feature-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5c3-1 5.5-.7 8 1v13c-2.5-1.7-5-2-8-1zM20 5.5c-3-1-5.5-.7-8 1v13c2.5-1.7 5-2 8-1z"/></svg></span><span class="status-pill">Catálogo digital</span></div>
-      <h3>Guías y artículos digitales</h3><p>Material descargable para profundizar: guías paso a paso y plantillas que puedes usar en tu propia situación.</p>
-      <a href="{% url 'store' %}" data-home-cta="store">Ver la tienda <span aria-hidden="true">→</span></a>
-    </article>
     <article class="feature-card feature-check">
-      <div class="feature-top"><span class="feature-symbol" aria-hidden="true">↗</span><span class="status-pill">Lectura inicial</span></div>
-      <h3>Check PyME</h3><p>El Check PyME ofrece una primera lectura de tus prácticas de gestión en ocho preguntas.</p>
-      <a href="{% url 'entry' %}" data-home-cta="check">Conocer el Check PyME <span aria-hidden="true">→</span></a>
+      <div class="feature-body">
+        <div class="feature-top">
+          <span aria-hidden="true" class="feature-symbol"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM7 12l3 3 7-8"></path><path d="M3 17h4M17 3v4" stroke="#007a63"></path></svg></span>
+          <span class="feature-label">Lectura inicial</span>
+        </div>
+        <h3>Check PyME</h3>
+        <p>Una primera lectura de las prácticas de gestión de tu negocio en ocho preguntas. Sin registro y con resultado al terminar.</p>
+        <div class="feature-meta"><span>8 preguntas</span><span>Resultado inmediato</span><span>Para PyMEs</span></div>
+      </div>
+      <a class="hero-btn" href="{% url 'entry' %}" data-home-cta="check">Conocer el Check PyME <span aria-hidden="true">→</span></a>
     </article>
     <article class="feature-card">
-      <div class="feature-top"><span class="feature-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M10 9v12M4 15h16"/></svg></span><span class="status-pill">Plantilla gratuita</span></div>
-      <h3>Recursos</h3><p>Conoce el Mapa de Caja PyME, una plantilla gratuita para organizar tus entradas y salidas de efectivo durante 13 semanas.</p>
-      <a href="{% url 'resources' %}" data-home-cta="resources">Ver recursos <span aria-hidden="true">→</span></a>
+      <div class="feature-top">
+        <span aria-hidden="true" class="feature-symbol"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 3v18h18M5 17l14-12M5 11h14"></path><circle cx="12" cy="11" fill="#00a987" r="2" stroke="#007a63"></circle></svg></span>
+        <span class="feature-label">Calculadora gratuita</span>
+      </div>
+      <h3>Punto de equilibrio</h3>
+      <p>Prueba el punto de equilibrio mensual para un producto o servicio.</p>
+      <a class="more" href="{% url 'tools' %}" data-home-cta="tools">Conocer la calculadora <span aria-hidden="true">→</span></a>
+    </article>
+    <article class="feature-card">
+      <div class="feature-top">
+        <span aria-hidden="true" class="feature-symbol"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 8h18M9 8v13M15 8v13M3 14h18"></path><path d="M10 15h4v5h-4z" fill="#00a987" stroke="none"></path></svg></span>
+        <span class="feature-label">Plantilla gratuita</span>
+      </div>
+      <h3>Mapa de Caja PyME</h3>
+      <p>Organiza tus entradas y salidas de efectivo durante 13 semanas.</p>
+      <a class="more" href="{% url 'resources' %}" data-home-cta="resources">Ver recursos <span aria-hidden="true">→</span></a>
+    </article>
+    <article class="feature-card">
+      <div class="feature-top">
+        <span aria-hidden="true" class="feature-symbol"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h8"></path><path d="M8 7h3" stroke="#007a63" stroke-width="2"></path></svg></span>
+        <span class="feature-label">Catálogo digital</span>
+      </div>
+      <h3>Guías y artículos</h3>
+      <p>Material descargable para profundizar: guías paso a paso y plantillas para tu propia situación.</p>
+      <a class="more" href="{% url 'store' %}" data-home-cta="store">Ver la tienda <span aria-hidden="true">→</span></a>
     </article>
   </div>
 </section>

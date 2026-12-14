@@ -1,0 +1,155 @@
+/* DV-D01 · V04-E. Esta hoja se carga exclusivamente en la portada. */
+.home-main {
+  --mint: #68dec7;
+  --border: #cbd8da;
+  background: #f6f7f5;
+  margin: 0;
+}
+.home-main :is(h1,h2,h3) {font-family:inherit; line-height:1.15; margin:0}
+.home-main p {margin:0}
+
+.hero {
+  background:var(--navy);
+  color:#fff;
+  padding:68px max(28px, calc((100% - 1184px)/2));
+  display:grid;
+  grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr);
+  gap:clamp(36px,5vw,74px);
+  align-items:center;
+}
+.hero-kicker {color:#9cebdd; text-transform:uppercase; letter-spacing:.09em; font-size:.75rem; font-weight:600}
+.hero h1 {color:#fff; font-size:clamp(2.5rem,4vw,3.65rem); line-height:1.08; letter-spacing:-.045em; margin:14px 0 16px}
+.hero h1 span {display:block; color:var(--mint)}
+.hero-lead {color:#dbe9f1; max-width:540px; font-size:1.04rem; line-height:1.65}
+.hero-actions {display:flex; flex-wrap:wrap; gap:13px; margin-top:26px}
+.hero-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  min-height:46px;
+  padding:13px 21px;
+  border:1px solid var(--green);
+  border-radius:5px;
+  background:var(--green);
+  color:#052b25;
+  font:700 .95rem var(--portal-font);
+  text-decoration:none;
+  transition:background .16s;
+}
+.hero-btn:hover {background:var(--mint)}
+.hero-secondary {background:transparent; border-color:#8bb6cb; color:#fff}
+.hero-secondary:hover {background:#164b70}
+
+/* Secuencia vertical del método */
+.method-steps {position:relative; display:grid; min-width:0; list-style:none; margin:0; padding:4px 0; counter-reset:step}
+.method-steps::before {content:""; position:absolute; left:21px; top:29px; bottom:29px; width:2px; background:linear-gradient(#5a9aa9,var(--mint)); opacity:.65}
+.method-steps li {counter-increment:step; display:flex; align-items:center; gap:18px; padding:11px 0; min-height:76px}
+.method-steps li::before {
+  content:"0" counter(step);
+  flex:0 0 44px;
+  height:44px;
+  display:grid;
+  place-items:center;
+  border:1px solid #69b7be;
+  background:var(--navy);
+  font:700 .82rem var(--portal-font);
+  font-variant-numeric:tabular-nums;
+  color:#9cebdd;
+  letter-spacing:.03em;
+  z-index:1;
+  border-radius:3px;
+}
+.method-steps li>div {flex:1; min-width:0; padding:5px 0 12px; border-bottom:1px solid #326184}
+.method-steps b {display:block; font:700 1.42rem/1.2 var(--portal-font); letter-spacing:-.015em; margin-bottom:3px}
+.method-steps span {font-size:.9rem; color:#dbe9f1}
+.method-steps li:last-child::before {background:var(--green); border-color:var(--green); color:#052b25}
+.method-steps li:last-child>div {border-bottom:2px solid var(--green)}
+.method-steps li:last-child b {color:var(--mint)}
+
+/* Check destacado y tres accesos secundarios */
+.explore-section {max-width:1240px; margin:0 auto; padding:42px 28px 56px}
+.explore-section .eyebrow {letter-spacing:.09em; font-weight:700; margin-bottom:10px}
+.explore-section h2 {font-size:clamp(1.8rem,3vw,2.5rem); margin-bottom:26px}
+.feature-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px}
+.feature-card {
+  position:relative;
+  background:#fff;
+  border:1px solid var(--border);
+  border-top:3px solid #8ba5b0;
+  border-radius:5px;
+  padding:24px 24px 20px;
+  min-height:234px;
+  display:flex;
+  flex-direction:column;
+  transition:border-color .18s,background .18s;
+}
+.feature-top {display:flex; align-items:center; justify-content:space-between; gap:10px}
+.feature-symbol {color:var(--navy); width:36px; height:36px; display:grid; place-items:center; flex-shrink:0}
+.feature-symbol svg {width:33px; height:33px; stroke-width:1.55}
+.feature-label {color:var(--muted); font-weight:600; font-size:.76rem; text-align:right}
+.feature-card h3 {font-size:1.45rem; line-height:1.2; letter-spacing:-.025em; margin:17px 0 9px}
+.feature-card p {color:#344b5c; font-size:.98rem; line-height:1.55}
+.feature-card:not(.feature-check) p {padding-bottom:18px}
+.feature-card .more {padding-top:15px; border-top:1px solid #dce5e5; margin-top:auto; color:#075d4a; font-weight:700; font-size:.92rem; text-decoration:none}
+.feature-card .more::after {content:""; position:absolute; inset:0; cursor:pointer}
+.feature-card .more:hover {text-decoration:underline}
+.feature-card:not(.feature-check):hover {border-color:#007a63; background:#fcfefd}
+.feature-card:not(.feature-check):focus-within {outline:3px solid var(--green); outline-offset:4px}
+
+.feature-check {
+  grid-column:1/-1;
+  border:1px solid #a9cfc4;
+  border-left:5px solid var(--green);
+  background:#e9f5f0;
+  flex-direction:row;
+  align-items:center;
+  gap:28px;
+  min-height:0;
+  padding:26px 30px;
+}
+.feature-body {flex:1}
+.feature-check .feature-top {justify-content:flex-start; gap:14px}
+.feature-check .feature-label {color:#075d4a; text-align:left}
+.feature-check h3 {font-size:1.85rem; margin:12px 0 8px}
+.feature-check p {max-width:640px; font-size:1.02rem}
+.feature-meta {display:flex; flex-wrap:wrap; align-items:center; margin-top:16px}
+.feature-meta span {padding:0 12px; font-size:.8rem; font-weight:600; color:#31584f}
+.feature-meta span:first-child {padding-left:0}
+.feature-meta span+span {border-left:1px solid #a3c8bc}
+.feature-check .hero-btn {flex-shrink:0; background:var(--navy); border-color:var(--navy); color:#fff}
+.feature-check .hero-btn:hover {background:#0a4a82}
+
+@media(max-width:1050px) {
+  .hero {grid-template-columns:1fr 1fr; gap:32px; padding:48px 28px}
+  .hero h1 {font-size:clamp(2.2rem,4.5vw,3.1rem)}
+  .feature-card {padding:20px 17px}
+  .feature-check {padding:26px 24px}
+}
+@media(max-width:850px) {
+  .hero {grid-template-columns:1fr; gap:26px}
+  .feature-grid {grid-template-columns:1fr 1fr}
+  .feature-check {flex-direction:column; align-items:flex-start}
+  .method-steps {max-width:620px}
+  .method-steps li {min-height:65px; padding:7px 0}
+}
+@media(min-width:761px) and (max-width:850px) {
+  .feature-card:last-child {grid-column:1/-1}
+}
+@media(max-width:760px) {
+  .hero {padding:36px 18px}
+  .hero h1 {font-size:clamp(2.2rem,8vw,3rem)}
+  .hero-actions .hero-btn,.feature-check .hero-btn {width:100%}
+  .method-steps b {font-size:1.25rem}
+  .method-steps span {font-size:.86rem}
+  .explore-section {padding:32px 18px 44px}
+  .feature-grid {grid-template-columns:1fr; gap:13px}
+  .feature-card {min-height:0; padding:20px}
+  .feature-check {padding:22px 20px}
+  .feature-meta {row-gap:6px}
+  .feature-meta span {padding:0 8px}
+  .feature-meta span:first-child {padding-left:0}
+}
+@media(prefers-reduced-motion:reduce) {
+  .hero-btn,.feature-card {transition:none}
+}
