@@ -1,15 +1,57 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Recursos | Método Productivo{% endblock %}
+{% block meta_description %}Recursos de Método Productivo: materiales descargables para tus finanzas y tu negocio. Conoce el Mapa de Caja PyME, plantilla gratuita de 13 semanas.{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'resources.css' %}">{% endblock %}
 {% block main_class %}interior-main resources-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with current='Recursos' %}
-<section class="resource-intro" aria-labelledby="page-title">
-  <div><p class="eyebrow">Recursos</p><h1 id="page-title">{{ page.title }}</h1><p class="interior-lead">{{ page.intro }}</p></div>
-  <span class="resource-tag">Plantilla Excel gratuita<br><strong>Mapa de Caja PyME</strong></span>
+<div class="resources-shell">
+  {% include 'includes/breadcrumb.html' with current='Recursos' %}
+</div>
+
+<section class="resources-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Recursos</p>
+  <h1 id="page-title">Materiales para <span>trabajar a tu ritmo.</span></h1>
+  <p class="interior-lead">Plantillas, guías y materiales descargables para aplicar el conocimiento a tus finanzas y a tu negocio.</p>
 </section>
-<section class="resource-feature" aria-labelledby="resource-title">
-  <div class="resource-number" aria-hidden="true">13<span>semanas</span></div>
-  <div class="resource-detail"><span class="small-status">{% if resource_available %}Archivo disponible para pruebas{% else %}Archivo temporalmente no disponible{% endif %}</span><h2 id="resource-title">Mapa de Caja PyME</h2><p>Una plantilla para organizar entradas y salidas previstas por semana y observar necesidades de efectivo con anticipación.</p><a class="text-link" href="{% url 'lead_magnet_resource' %}">Conocer el recurso <span aria-hidden="true">→</span></a></div>
-</section>
-<p class="resource-footnote">Consulta la página del Mapa de Caja PyME para conocer la disponibilidad de la plantilla y las condiciones de solicitud.</p>
+
+<div class="resources-shell resources-body">
+  <section class="resources-card" aria-labelledby="resource-title">
+    <div class="resources-cover">
+      <div class="resources-weeks" aria-hidden="true">13<span>semanas</span></div>
+      <span class="resources-format">Plantilla Excel gratuita</span>
+    </div>
+    <div class="resources-detail">
+      {% if not resource_available %}
+        <span class="resources-status" role="status">Archivo temporalmente no disponible</span>
+      {% elif resource_test_mode %}
+        <span class="resources-status is-test" role="status">Archivo disponible para pruebas</span>
+      {% else %}
+        <span class="resources-status is-available" role="status">Disponible</span>
+      {% endif %}
+      <h2 id="resource-title">Mapa de Caja PyME</h2>
+      <p>Una plantilla para organizar entradas y salidas previstas por semana y observar necesidades de efectivo con anticipación.</p>
+      <ul class="resources-includes" aria-label="Qué incluye">
+        <li><b>Horizonte:</b> 13 semanas de flujo de efectivo</li>
+        <li><b>Qué registras:</b> entradas y salidas previstas por semana</li>
+        <li><b>Formato:</b> hoja de cálculo de Excel, sin costo</li>
+      </ul>
+      <p class="resources-terms">Para solicitar la plantilla, proporciona tu nombre y correo electrónico. Recibirás un enlace privado válido durante tres días, con hasta tres accesos autorizados. Las comunicaciones comerciales son opcionales.</p>
+      {% if resource_available %}
+        <a class="tool-action tool-action-primary" href="{% url 'lead_magnet_resource' %}">Conocer el recurso <span aria-hidden="true">→</span></a>
+      {% else %}
+        <a class="tool-action tool-action-secondary" href="{% url 'lead_magnet_resource' %}">Ver información del recurso <span aria-hidden="true">→</span></a>
+        <p class="resources-note">El archivo no se puede solicitar por ahora.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="resources-next" aria-label="Siguientes pasos">
+    <p>¿Quieres una primera lectura de tu negocio o material más completo?</p>
+    <div>
+      <a class="tool-action tool-action-primary" href="{% url 'entry' %}">Haz el Check PyME <span aria-hidden="true">→</span></a>
+      <a class="tool-action tool-action-ghost" href="{% url 'store' %}">Ver la tienda <span aria-hidden="true">→</span></a>
+    </div>
+  </section>
+</div>
 {% endblock %}

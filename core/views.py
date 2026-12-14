@@ -87,7 +87,12 @@ def section(request, page):
     context = PAGES[page]
     if page == 'privacy' and settings.DJANGO_ENV == 'local':
         return render(request, 'privacy.html', {'page': context})
-    extra = {'resource_available': storage.available(RESOURCE_KEY)} if page == 'resources' else {}
+    extra = {}
+    if page == 'resources':
+        extra = {
+            'resource_available': storage.available(RESOURCE_KEY),
+            'resource_test_mode': settings.DJANGO_ENV == 'local',
+        }
     return render(request, context.get('template', 'section.html'), {'page': context, **extra})
 
 

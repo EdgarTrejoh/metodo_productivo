@@ -249,14 +249,25 @@ class BreakEvenTests(TestCase):
 
 class EditorialStateTests(TestCase):
     def test_resources_reflects_file_without_promising_email(self):
-        for available in (False, True):
-            with self.subTest(available=available), patch('core.views.storage.available', return_value=available) as check:
-                for name in ('resources',):
-                    response = self.client.get(reverse(name))
-                    self.assertContains(response, 'Archivo disponible para pruebas' if available else 'Archivo temporalmente no disponible')
-                    self.assertNotContains(response, 'Entrega pendiente')
-                    self.assertNotContains(response, 'A-03')
-                self.assertEqual(check.call_count, 1)
+        for environment, available, status in (
+            ('local', False, 'Archivo temporalmente no disponible'),
+            ('staging', False, 'Archivo temporalmente no disponible'),
+            ('local', True, 'Archivo disponible para pruebas'),
+            ('staging', True, 'Disponible'),
+        ):
+            with self.subTest(environment=environment, available=available), self.settings(DJANGO_ENV=environment):
+                with patch('core.views.storage.available', return_value=available) as check:
+                    response = self.client.get(reverse('resources'))
+                check.assert_called_once()
+                self.assertContains(response, f'role="status">{status}</span>', count=1)
+                label = 'Conocer el recurso' if available else 'Ver información del recurso'
+                self.assertContains(response, f'href="{reverse("lead_magnet_resource")}">{label}')
+                self.assertContains(response, 'El archivo no se puede solicitar por ahora.', count=int(not available))
+                self.assertContains(response, f'href="{reverse("entry")}">Haz el Check PyME')
+                self.assertContains(response, f'href="{reverse("store")}">Ver la tienda')
+                self.assertNotContains(response, 'Entrega pendiente')
+                self.assertNotContains(response, 'A-03')
+                self.assertNotContains(response, 'data-proto')
 
     def test_home_preserves_ctas_and_links_to_store(self):
         response = self.client.get(reverse('home'))
