@@ -1,0 +1,85 @@
+/* DV-D02 · Acerca de V03-E. El marco compartido se conserva en app.css. */
+.site-main.about-main {
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+.about-main :is(h1,h2,h3) {font-family:inherit; line-height:1.12; margin:0}
+.about-main p {margin:0}
+.about-shell {max-width:1240px; margin:0 auto; padding:0 28px}
+.about-main .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.about-main .breadcrumb a {display:flex; align-items:center; min-height:42px; font-size:.91rem; white-space:nowrap}
+.about-main .breadcrumb a:hover {color:#007a63}
+.about-main .eyebrow {font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+
+/* Presentación */
+.about-hero {background:var(--navy); color:#fff; padding:64px max(28px,calc((100% - 1184px)/2)) 68px; display:grid; grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); gap:clamp(36px,5vw,74px); align-items:center}
+.about-hero .eyebrow {color:#9cebdd}
+.about-hero h1 {color:#fff; font-size:clamp(2.45rem,4vw,3.65rem); font-weight:700; letter-spacing:-.045em; line-height:1.08; margin:12px 0 18px; max-width:700px}
+.about-hero h1 span {display:block; color:var(--mint)}
+.about-hero .about-lead {max-width:560px; color:#dbe9f1; font-size:1.05rem; line-height:1.65}
+.about-graphic {display:flex; justify-content:center}
+.about-graphic svg {display:block; width:100%; max-width:340px; height:auto}
+
+/* Secciones */
+.about-band {display:grid; grid-template-columns:minmax(240px,.82fr) minmax(0,1.18fr); gap:clamp(28px,5vw,72px); padding:48px 0; border-bottom:1px solid var(--border)}
+.about-band h2 {max-width:460px; font-size:clamp(1.9rem,3vw,2.6rem); font-weight:700; letter-spacing:-.035em}
+.about-band p {color:#344b5c; line-height:1.65}
+
+/* Fundador */
+.about-founder .about-photo {display:block; width:180px; max-width:100%; height:auto; margin-top:24px; border:1px solid var(--border); border-radius:5px}
+.about-founder p+p {margin-top:16px}
+.about-facts {list-style:none; margin:24px 0 0; padding:0; display:grid; gap:0; border:1px solid var(--border); border-left:3px solid var(--green); border-radius:5px; background:var(--surface)}
+.about-facts li {padding:12px 16px; font-size:.93rem; color:#344b5c}
+.about-facts li+li {border-top:1px solid #dce5e5}
+.about-facts b {color:var(--navy)}
+.about-band .about-independence {margin-top:18px; font-size:.84rem; color:#526677}
+
+/* Público: tarjetas enlazadas */
+.about-cards {display:grid; gap:14px}
+.about-card {position:relative; background:var(--surface); border:1px solid var(--border); border-top:3px solid #8ba5b0; border-radius:5px; padding:20px 22px 18px; transition:border-color .18s}
+.about-card:hover {border-color:#007a63}
+.about-card h3 {font-size:1.25rem; font-weight:700; letter-spacing:-.02em; margin-bottom:7px}
+.about-card a {display:inline-block; margin-top:12px; font-weight:700; font-size:.92rem; color:#075d4a; text-decoration:none}
+.about-card a::after {content:""; position:absolute; inset:0}
+.about-card:hover a {text-decoration:underline}
+.about-card:focus-within {outline:3px solid #007962; outline-offset:3px}
+
+/* Método: mismos cuatro pasos del Home */
+.about-steps {list-style:none; margin:0; padding:0; position:relative; counter-reset:s}
+.about-steps:before {content:""; position:absolute; left:21px; top:26px; bottom:26px; width:2px; background:#9ab3b9; opacity:.6}
+.about-steps li {counter-increment:s; position:relative; display:flex; gap:18px; padding:9px 0; min-height:72px}
+.about-steps li:before {content:"0" counter(s); flex:0 0 44px; height:44px; display:grid; place-items:center; border:1px solid #69b7be; border-radius:3px; background:var(--navy); color:#9cebdd; font:700 .82rem var(--portal-font); z-index:1}
+.about-steps li:last-child:before {background:var(--green); border-color:var(--green); color:#052b25}
+.about-steps li>div {flex:1; border-bottom:1px solid var(--border); padding:2px 0 14px}
+.about-steps li:last-child>div {border-bottom:2px solid var(--green)}
+.about-steps b {display:block; font:700 1.3rem var(--portal-font); letter-spacing:-.015em; color:var(--navy); margin-bottom:3px}
+.about-steps span {color:#344b5c; line-height:1.6; font-size:.98rem}
+
+/* Cierre */
+.about-contact {margin:48px 0 0; background:var(--navy); color:#fff; border-radius:5px; padding:30px 34px; display:flex; align-items:center; justify-content:space-between; gap:24px}
+.about-contact p {font-size:1.2rem; font-weight:700; color:#fff; max-width:420px; line-height:1.35}
+.about-button {display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:46px; padding:12px 21px; border:1px solid var(--green); border-radius:5px; background:var(--green); color:#052b25; font:700 .95rem var(--portal-font); text-decoration:none; transition:background .16s}
+.about-button:hover {background:var(--mint)}
+
+@media (max-width:1050px) {
+  .about-hero {grid-template-columns:1fr; gap:32px; padding:48px 28px}
+  .about-graphic svg {max-width:280px}
+  .about-band {grid-template-columns:1fr; gap:24px}
+}
+@media (max-width:760px) {
+  .about-shell {padding:0 16px}
+  .about-hero {padding:36px 18px 42px}
+  .about-hero h1 {font-size:clamp(2.2rem,8vw,3rem)}
+  .about-band {padding:36px 0}
+  .about-steps li {gap:14px}
+  .about-contact {padding:24px 22px; flex-direction:column; align-items:flex-start}
+  .about-button {width:100%}
+}
+@media (prefers-reduced-motion:reduce) {
+  .about-card,.about-button {transition:none}
+}

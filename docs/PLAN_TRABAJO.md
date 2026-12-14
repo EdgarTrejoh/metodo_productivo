@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 aceptada](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 y HV-02 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -21,8 +21,9 @@
 |---|---|---|
 | HV-01 · PU-01 · Home V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | Cerrada por visto bueno expreso del promotor |
 | HV-01 · Cabecera, logotipo, navegación, pie e Inter | **E1 · Aceptados el 14-dic-2026** en el alcance compartido de Home | Se conserva la presentación interior de las demás vistas |
-| PU-02–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 24 pantallas fuera de la aceptación de HV-01 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de HV-01 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-02 · PU-02 · Acerca de V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-02) |
+| PU-03–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 23 pantallas fuera de los cierres HV-01 y HV-02 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de HV-01 y HV-02 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -40,7 +41,25 @@ Se conservan los resultados de la implementación sin repetir pruebas en el cier
 - Los 23 enlaces mostraron foco por teclado. Se verificaron enlaces extendidos, hover y movimiento reducido. Los seis CTA respondieron HTTP 200 y la analítica HTTP 204 para `check` (dos enlaces), `content`, `tools`, `resources` y `store`.
 - Se comprobaron 13 rutas públicas a 369, 390 y 1365 px sin desbordamiento. Pasaron 10 de 10 pruebas focalizadas de Django en SQLite en memoria. La captura del Check sigue siendo obligatoria.
 
-El cierre se limita a HV-01. La siguiente pantalla requiere instrucción expresa del promotor.
+### Evidencia de HV-02
+
+El 14 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Acerca de V03-E (PU-02). Aceptó conservar el interlineado de los títulos del pie de HV-01 (1.15 frente a 1.12 del prototipo) y la composición sin fotografía del fundador. Ambas decisiones quedan cerradas sin acciones pendientes.
+
+Referencia DV-D02 del 30-nov-2026, línea visual v1.6. SHA-256 verificado de `MP_About_V03-E.html` en la integración `63353b7408764d21b422bbed5d01bd82157f7d133d2346e4d771abc782738a97`. Base `eaca07798ebaa5d9571a48e3cca7e0ccd2a31ec7`, entorno local `mpint02integration`, ruta `/acerca/`.
+
+| Ventana en Chrome | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Captura](../qa_artifacts/hv02-about-1365x900.png) | [Completa](../qa_artifacts/hv02-about-1365x900-full.png) |
+| 390 × 844 | [Captura](../qa_artifacts/hv02-about-390x844.png) | [Completa](../qa_artifacts/hv02-about-390x844-full.png) |
+| 369 × 545 | [Captura](../qa_artifacts/hv02-about-369x545.png) | [Completa](../qa_artifacts/hv02-about-369x545-full.png) |
+
+Resultados conservados de la integración, sin repetir pruebas locales durante el cierre.
+
+- La cabecera y el contenido hasta el pie coincidieron píxel por píxel con la referencia usando los recursos locales en ambas versiones. No hubo desbordamiento horizontal en las tres ventanas anteriores ni a 760, 761, 850, 851, 1050 y 1051 px de ancho por 900 px de alto. Las vistas móviles se emularon en Chrome.
+- Los 22 enlaces mostraron foco visible por teclado. Se verificaron el salto al contenido, las tarjetas con enlace extendido, el movimiento reducido y las cinco rutas del contenido (HTTP 200).
+- Pasaron 4 de 4 pruebas focalizadas de Django en SQLite en memoria. Las tres capturas completas de Home coincidieron con las aceptadas en HV-01. Los componentes compartidos permanecen intactos.
+
+UAT-05 sigue abierta para las demás pantallas. HV-03 requiere instrucción expresa del promotor.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 
