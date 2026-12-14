@@ -6,15 +6,14 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Contención del secreto local potencialmente expuesto | Rotación y alcance de revocación acreditados; firma CLI/web compatible sin revelar valores | Seguridad y operación | Pendiente; antes de nuevos webhooks y staging |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | Pendiente; puede iniciar tras el control breve del secreto |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | Pendiente de instrucción expresa; UAT-06 no la bloquea |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
 | Gate jurídico y comercial | Avisos/retención, fiscalidad, soporte, productos/precios, política de vigencia y autorización LIVE expresas | Promotor, jurídico, finanzas y operación | Pendiente; bloquea lanzamiento comercial |
 | Corte de lanzamiento | CI del SHA candidato, humo de portal/Admin/compra/entrega, respaldo y plan de incidente, aceptación conjunta | Producto, QA y operación | Pendiente |
 
-La viabilidad del 18-ene-2027 es **condicionada**: el plazo requiere decisiones de infraestructura, privacidad y comercio de inmediato y trabajo paralelo donde no exista dependencia. Pueden diferirse las variantes visuales no seleccionadas, mejoras cosméticas no críticas, pruebas de espera real de 14 días y ampliaciones editoriales que no afecten contenido aprobado. No pueden diferirse seguridad del secreto, staging, correo/archivo productivos, aceptación del pago y entrega, ni autorización LIVE. Este corte no inicia ninguna corrección.
+**Resolución del promotor sobre UAT-06:** cerrada por falta de evidencia de exposición del secreto Stripe TEST. No hay incidente acreditado, rotación extraordinaria, acción correctiva ni impacto en ruta crítica por esta observación. Pueden mantenerse sin intervención especial los controles ordinarios de firma y credenciales previstos para staging y producción. La viabilidad del 18-ene-2027 sigue **condicionada por los demás gates**: infraestructura, privacidad, comercio, staging, correo/archivo productivos, aceptación de pago y entrega y autorización LIVE. Pueden diferirse las variantes visuales no seleccionadas, mejoras cosméticas no críticas, pruebas de espera real de 14 días y ampliaciones editoriales que no afecten contenido aprobado. Este corte no inicia ninguna corrección.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 

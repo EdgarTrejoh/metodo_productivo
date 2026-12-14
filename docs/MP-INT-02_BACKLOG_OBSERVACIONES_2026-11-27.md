@@ -2,7 +2,7 @@
 
 ## Incidencias UAT del 14 de diciembre de 2026
 
-El promotor aceptó la normalización operativa local y el recorrido funcional documentado en el [anexo E2E](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026). Estas incidencias se **concilian** con reservas existentes; no son siete defectos adicionales ni cierran observaciones por inferencia. Ninguna requiere reabrir la normalización aceptada.
+El promotor aceptó la normalización operativa local y el recorrido funcional documentado en el [anexo E2E](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md#aceptación-operativa-del-promotor--14-de-diciembre-de-2026). Estas incidencias se **concilian** con reservas existentes; no son siete defectos adicionales. UAT-06 se cierra por resolución expresa del promotor; las demás no se cierran por inferencia. Ninguna requiere reabrir la normalización aceptada.
 
 | UAT | Estado y conciliación | Salida pendiente |
 | --- | --- | --- |
@@ -11,16 +11,15 @@ El promotor aceptó la normalización operativa local y el recorrido funcional d
 | UAT-03 — transición automática | Misma reserva OBS-15 | Observar `pendiente→confirmado` y cese del polling sin recarga; no se acreditó específicamente el 14-dic. |
 | UAT-04 — reenvío auténtico | Misma reserva OBS-04/17 | Reenviar el mismo webhook TEST auténtico en staging autorizado y comprobar ausencia de segundo derecho/correo/cobro. La segunda compra acredita recepción normal, no duplicado. |
 | UAT-05 — visual | OBS-07, estética residual OBS-14 y cinco variantes preservadas | Selección y homologación visual con aceptación; no se modificó diseño. |
-| UAT-06 — secreto de firma | Riesgo de secreto expuesto ya señalado en BL-06C; el valor no se reproduce | Tratar como potencialmente comprometido; rotar el listener TEST y configuración protegida, acreditar compatibilidad y evaluar revocación en otros destinos antes de nuevos webhooks/staging. La sincronización del 14-dic no acredita esa rotación completa. |
+| UAT-06 — supuesto de exposición del secreto de firma | **Cerrada por falta de evidencia**, por resolución expresa del promotor. La exposición efectiva y el incidente de seguridad no están acreditados. Se conserva como antecedente la sospecha registrada en BL-06C, sin reproducir el valor. | **Ninguna acción correctiva adicional.** No se requiere rotación extraordinaria por UAT-06, no afecta la ruta crítica ni impide la homologación visual. Permanecen los controles ordinarios de credenciales de staging y producción. No iniciar investigación adicional ni solicitar evidencia para este cierre. |
 | UAT-07 — Admin | Reserva de permisos/frontera administrativa ya documentada | Matriz de perfiles, permisos y excepciones financieras en staging; la aceptación funcional del promotor es favorable con reservas. |
 
 ## Riesgos y gates para el 18 de enero de 2027 — corte 14-dic-2026
 
-Probabilidad e impacto son estimaciones cualitativas para priorizar, no frecuencias medidas. **Visual** indica si impide iniciar la corrección visual; **staging**, **lanzamiento** y **LIVE** indican el gate principal. Un riesgo puede afectar más de un gate. La aceptación funcional local no habilita cobros reales.
+Probabilidad e impacto son estimaciones cualitativas para priorizar, no frecuencias medidas. **Visual** indica si impide iniciar la corrección visual; **staging**, **lanzamiento** y **LIVE** indican el gate principal. Un riesgo puede afectar más de un gate. La aceptación funcional local no habilita cobros reales. **UAT-06 se excluye de los riesgos activos y de los gates:** la exposición no se acreditó, según la resolución del promotor registrada arriba.
 
 | Riesgo real; evidencia | Prob. / impacto y consecuencia | Acción y responsable sugerido | Momento y gate |
 | --- | --- | --- | --- |
-| Secreto TEST quizá visible en captura; UAT-06 y antecedente BL-06C | Media / alta; firmas falsificables en el entorno afectado y pérdida de confianza en evidencia | Rotar, verificar igualdad CLI/web sin mostrar valor, evaluar revocación externa; seguridad y operación | Antes de nuevos webhooks y staging; **visual: no**, **staging: sí**, **lanzamiento: sí** |
 | E/S durante autoreload `/app/leads/locale`; UAT-01, recuperado sin causa | Media / alta; caída local y riesgo de repetición durante pruebas | Conservar traza privada, diagnosticar almacenamiento/montaje y definir alerta/recuperación; infraestructura | En paralelo a visual, antes de staging estable; **visual: condicional**, **staging: sí** |
 | Notificación interna de contacto sin acreditar; UAT-02/O-04 | Alta / media; solicitudes pueden quedar sin atención oportuna | Configurar destino, envío y estado de fallo con correo real; operación y desarrollo | Staging y lanzamiento; **visual: no** |
 | Polling de confirmación sin prueba visible específica; UAT-03/OBS-15 | Media / media; comprador podría ver estado pendiente pese a pago confirmado | Observar transición y cese terminal en navegador con operación controlada; QA y tienda | Staging; **LIVE: sí**, visual puede avanzar |
@@ -37,6 +36,8 @@ Probabilidad e impacto son estimaciones cualitativas para priorizar, no frecuenc
 ---
 
 ## BL-06C.5 — Cierre de integración funcional local (11 de diciembre de 2026)
+
+**Nota de vigencia sobre UAT-06:** las menciones posteriores a un supuesto secreto expuesto y a su revocación reflejan el corte histórico en que fueron escritas. La resolución del promotor registrada al inicio de este archivo las sustituye para el estado vigente: exposición no acreditada, observación cerrada sin acción extraordinaria ni bloqueo visual, de staging o de lanzamiento por UAT-06.
 
 **Dictamen técnico local: CONCLUIDO CON RESERVAS.** El SHA funcional `a28c735a28446e6b093eb917c9b186fea97c2bba` queda identificado por la etiqueta Git **local anotada** `mp-int-02-local-functional-2026-12-11` (objeto etiqueta `4749b89e2cf99d4bcc6cc128e2ae2e5c5acd4865`); no representa versión de producción. La rama candidata conserva la historia y el commit `8881853` posterior al SHA probado es exclusivamente documental. La primera regresión de 421/422, su fallo de aserción y la corrección focalizada permanecen acreditados; la corrida posterior aprobó 422/422 PostgreSQL y 5/5 JavaScript, ambas con salida 0. La evidencia y hashes se detallan en el anexo técnico. No hubo merge a `main`, push ni despliegue.
 
