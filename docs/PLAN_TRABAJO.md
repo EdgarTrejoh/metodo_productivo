@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 a HV-04 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 a HV-05 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -24,8 +24,9 @@
 | HV-02 · PU-02 · Acerca de V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-02) |
 | HV-03 · PU-03 · Herramientas V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-03) |
 | HV-04 · PU-05 · Recursos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-04) |
-| PU-04, PU-06–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 21 pantallas fuera de los cierres HV-01 a HV-04 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-04 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-05 · PU-06 · Contenidos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-05) |
+| PU-04, PU-07–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 20 pantallas fuera de los cierres HV-01 a HV-05 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-05 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -97,7 +98,28 @@ Se conservan las capturas a 390 × 844 de las variantes [disponible](../qa_artif
 - Se verificaron los 21 enlaces por teclado, el foco, los estados al pasar el puntero y el movimiento reducido. Los enlaces al Mapa de Caja PyME, Check PyME y Tienda respondieron HTTP 200 por GET. No se solicitaron recursos ni se descargó el Excel.
 - Pasaron 4 de 4 pruebas focalizadas de Django con SQLite en memoria. Home, Acerca de y Herramientas coincidieron con sus capturas aceptadas en los tres tamaños.
 
-RE-01, RE-02 y RE-03 quedan pendientes de homologación independiente dentro de UAT-05, sin constituir una reserva de HV-04. HV-05 requiere instrucción expresa del promotor.
+RE-01, RE-02 y RE-03 quedan pendientes de homologación independiente dentro de UAT-05, sin constituir una reserva de HV-04.
+
+### Evidencia de HV-05
+
+El 14 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Contenidos V03-E (PU-06). Aceptó el catálogo dinámico de artículos y videos, los cuatro estados editoriales, las adaptaciones funcionales del prototipo y la activación voluntaria de YouTube. También aceptó conservar los componentes compartidos y las reglas de publicación.
+
+La referencia es DV-D05 de la línea visual v1.6. La huella SHA-256 de `MP_Contents_V03-E.html` verificada durante la integración fue `c163dbd9bb02791dccd168b19772f83749b7636919a0c3f07e6f64e572f291ea`. Base `a3cbbff9331eba1919084930c348903c8ddeb3c7`, entorno local `mpint02integration`, ruta `/blog/`.
+
+| Chrome · dos artículos y dos videos publicados | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Captura](../qa_artifacts/hv05-blog-1365x900.png) | [Completa](../qa_artifacts/hv05-blog-1365x900-full.png) |
+| 390 × 844 | [Captura](../qa_artifacts/hv05-blog-390x844.png) | [Completa](../qa_artifacts/hv05-blog-390x844-full.png) |
+| 369 × 545 | [Captura](../qa_artifacts/hv05-blog-369x545.png) | [Completa](../qa_artifacts/hv05-blog-369x545-full.png) |
+
+Las capturas de [solo artículos](../qa_artifacts/hv05-blog-articles-390x844-full.png), [solo videos](../qa_artifacts/hv05-blog-videos-390x844-full.png) y [sin publicaciones](../qa_artifacts/hv05-blog-empty-390x844-full.png) corresponden a variantes en memoria a 390 × 844. Se conservan los resultados de la integración sin repetir pruebas locales durante el cierre.
+
+- Los cuatro estados coincidieron en los nueve tamaños (36 comparaciones) sin desbordamiento horizontal. Se usaron las tres ventanas indicadas y los anchos 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto. Las vistas móviles se emularon en Chrome.
+- La comparación igualó los datos editoriales y retiró los elementos de demostración. Excluyó el pie compartido y los accesos adicionales a YouTube y al catálogo de videos con su aviso de reproducción externa.
+- Se verificaron los cinco filtros, las categorías sin resultados, las tarjetas con y sin imagen, el recorte visual a tres líneas y la paginación de 20 registros sintéticos (9, 9 y 2) conservando la categoría. Se comprobó el foco de 31 enlaces por teclado, el paso del puntero y el movimiento reducido.
+- Los dos artículos, el catálogo de videos y Copilot respondieron HTTP 200. YouTube se cargó al pulsar Enter, sin solicitudes previas al proveedor. Pasaron 7 de 7 pruebas focalizadas de Django en SQLite en memoria. Las 12 comparaciones de HV-01 a HV-04 coincidieron con sus capturas aceptadas.
+
+PU-07 (detalle de artículo) y PU-08 (catálogo independiente de videos) siguen pendientes de homologación independiente en UAT-05, sin reservas para HV-05. HV-06 requiere instrucción expresa del promotor.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 
