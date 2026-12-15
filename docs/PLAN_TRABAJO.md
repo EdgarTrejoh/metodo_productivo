@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 a HV-05 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 a HV-06 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -25,8 +25,9 @@
 | HV-03 · PU-03 · Herramientas V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada por visto bueno expreso del promotor](#evidencia-de-hv-03) |
 | HV-04 · PU-05 · Recursos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-04) |
 | HV-05 · PU-06 · Contenidos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-05) |
-| PU-04, PU-07–PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 20 pantallas fuera de los cierres HV-01 a HV-05 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-05 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-06 · PU-09 · Contacto V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-06) |
+| PU-04, PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 19 pantallas fuera de los cierres HV-01 a HV-06 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-06 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -119,7 +120,29 @@ Las capturas de [solo artículos](../qa_artifacts/hv05-blog-articles-390x844-ful
 - Se verificaron los cinco filtros, las categorías sin resultados, las tarjetas con y sin imagen, el recorte visual a tres líneas y la paginación de 20 registros sintéticos (9, 9 y 2) conservando la categoría. Se comprobó el foco de 31 enlaces por teclado, el paso del puntero y el movimiento reducido.
 - Los dos artículos, el catálogo de videos y Copilot respondieron HTTP 200. YouTube se cargó al pulsar Enter, sin solicitudes previas al proveedor. Pasaron 7 de 7 pruebas focalizadas de Django en SQLite en memoria. Las 12 comparaciones de HV-01 a HV-04 coincidieron con sus capturas aceptadas.
 
-PU-07 (detalle de artículo) y PU-08 (catálogo independiente de videos) siguen pendientes de homologación independiente en UAT-05, sin reservas para HV-05. HV-06 requiere instrucción expresa del promotor.
+PU-07 (detalle de artículo) y PU-08 (catálogo independiente de videos) siguen pendientes de homologación independiente en UAT-05, sin reservas para HV-05.
+
+### Evidencia de HV-06
+
+El 14 de diciembre de 2026 el promotor aceptó definitivamente Contacto V03-E (PU-09). Aceptó los seis estados del formulario, la conservación de las validaciones, los contratos funcionales y los componentes compartidos, y la diferencia de dos píxeles a 760 px sin corrección adicional.
+
+Referencia DV-D06, línea visual v1.6. SHA-256 del prototipo verificado durante la integración `eb72721febd545a45cf8e72e4cade01c0968d705b6491bf700b439659ecb24d1`. Base `8c1ec4bc43763419a6b25dbd300fa6b919ba6ac3`, entorno local `mpint02integration`, ruta `/contacto/`.
+
+| Chrome · formulario inicial | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Captura](../qa_artifacts/hv06-contact-1365x900.png) | [Completa](../qa_artifacts/hv06-contact-1365x900-full.png) |
+| 390 × 844 | [Captura](../qa_artifacts/hv06-contact-390x844.png) | [Completa](../qa_artifacts/hv06-contact-390x844-full.png) |
+| 369 × 545 | [Captura](../qa_artifacts/hv06-contact-369x545.png) | [Completa](../qa_artifacts/hv06-contact-369x545-full.png) |
+
+Además del estado inicial se documentaron [comentario](../qa_artifacts/hv06-contact-selected-comment.png), [solicitud](../qa_artifacts/hv06-contact-selected-request.png), [campos obligatorios y errores](../qa_artifacts/hv06-contact-blank-390.png), [correo inválido con datos conservados](../qa_artifacts/hv06-contact-invalid-390.png) y confirmación de [comentario](../qa_artifacts/hv06-contact-comment-390.png) o [solicitud](../qa_artifacts/hv06-contact-request-390.png).
+
+Se conservan las verificaciones de la integración sin repetir pruebas locales durante el cierre.
+
+- La comparación inicial hasta el pie compartido coincidió en ocho de nueve tamaños. Solo difirieron dos píxeles de un borde a 760 px. Se revisaron las tres ventanas indicadas y los anchos 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto, sin desbordamiento horizontal. Las vistas móviles se emularon en Chrome.
+- Se verificaron Inter y logotipo locales, navegación, privacidad, teclado, foco, enlaces de error, paso del puntero y movimiento reducido. Las 15 comparaciones de HV-01 a HV-05 coincidieron con las capturas aceptadas.
+- Pasaron 10 de 10 pruebas focalizadas con SQLite y correo en memoria, incluida la protección CSRF. No se crearon registros operativos ni se enviaron correos reales.
+
+La configuración de notificaciones internas (UAT-02) sigue fuera del alcance de HV-06. UAT-05 permanece abierta para las demás pantallas. HV-07 requiere instrucciones expresas del promotor.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 

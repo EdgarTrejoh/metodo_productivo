@@ -1,49 +1,105 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Contacto | Método Productivo{% endblock %}
+{% block meta_description %}Envía un comentario o una solicitud a Método Productivo.{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'contact.css' %}">{% endblock %}
 {% block main_class %}interior-main contact-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with current='Contacto' %}
-<section class="contact-intro" aria-labelledby="page-title">
+<div class="contact-shell">
+  {% include 'includes/breadcrumb.html' with current='Contacto' %}
+</div>
+
+<section class="contact-hero" aria-labelledby="page-title">
   <p class="eyebrow">Contacto</p>
-  <h1 id="page-title">Envíanos un comentario o una solicitud.</h1>
-  <p class="interior-lead">Comparte un comentario sobre el portal o envía una solicitud para seguimiento. La orientación vinculada al Check PyME se solicita desde el resultado de ese diagnóstico.</p>
+  <h1 id="page-title">Envíanos un comentario <span>o una solicitud.</span></h1>
+  <p class="interior-lead">Comparte una observación sobre el portal o envía una solicitud para que le demos seguimiento.</p>
 </section>
 
-{% if messages %}{% for message in messages %}<p class="contact-confirmation" role="status">{{ message }}</p>{% endfor %}{% endif %}
+<div class="contact-shell contact-body">
+  {% for message in messages %}
+    <div class="contact-confirmation" role="status" tabindex="-1"{% if forloop.first and not form.errors %} autofocus{% endif %}>
+      <strong>{{ message }}</strong>
+      <p>Si enviaste una solicitud, le daremos seguimiento.</p>
+      <div class="acts">
+        <a class="tool-action tool-action-primary" href="{% url 'tools' %}">Ver las herramientas <span aria-hidden="true">→</span></a>
+        <a class="tool-action tool-action-secondary" href="{% url 'entry' %}">Haz el Check PyME <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+  {% endfor %}
 
-<section class="contact-panel" aria-labelledby="contact-form-title">
-  <h2 id="contact-form-title">Escribe tu mensaje</h2>
-  <p>Todos los campos son obligatorios. Un comentario no implica compromiso de respuesta; una solicitud pasa a seguimiento interno.</p>
-  <form method="post" action="{% url 'contact' %}" novalidate>
-    {% csrf_token %}
-    {% if form.non_field_errors %}<div class="contact-error-summary" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-    <div class="contact-field">
-      <label for="{{ form.category.id_for_label }}">Tipo de mensaje *</label>
-      <p id="category-help" class="field-help">Elige «Comentario» para compartir una observación o «Solicitud» si esperas seguimiento.</p>
-      <select id="{{ form.category.id_for_label }}" name="category" required aria-describedby="category-help{% if form.category.errors %} category-error{% endif %}"{% if form.category.errors %} aria-invalid="true"{% endif %}>
-        <option value="">Selecciona una opción</option>
-        {% for value,label in form.fields.category.choices %}{% if value %}<option value="{{ value }}"{% if form.category.value == value %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
-      </select>
-      {% if form.category.errors %}<p id="category-error" class="field-error">{{ form.category.errors|join:' ' }}</p>{% endif %}
-    </div>
-    <div class="contact-field">
-      <label for="{{ form.message.id_for_label }}">Mensaje *</label>
-      <textarea id="{{ form.message.id_for_label }}" name="message" rows="6" maxlength="3000" required aria-describedby="message-help{% if form.message.errors %} message-error{% endif %}"{% if form.message.errors %} aria-invalid="true"{% endif %}>{{ form.message.value|default_if_none:'' }}</textarea>
-      <p id="message-help" class="field-help">Describe tu comentario o solicitud en hasta 3000 caracteres. Evita incluir datos confidenciales.</p>
-      {% if form.message.errors %}<p id="message-error" class="field-error">{{ form.message.errors|join:' ' }}</p>{% endif %}
-    </div>
-    <div class="contact-field">
-      <label for="{{ form.name.id_for_label }}">Nombre *</label>
-      <input id="{{ form.name.id_for_label }}" name="name" type="text" maxlength="120" autocomplete="name" required value="{{ form.name.value|default_if_none:'' }}"{% if form.name.errors %} aria-describedby="name-error" aria-invalid="true"{% endif %}>
-      {% if form.name.errors %}<p id="name-error" class="field-error">{{ form.name.errors|join:' ' }}</p>{% endif %}
-    </div>
-    <div class="contact-field">
-      <label for="{{ form.email.id_for_label }}">Correo electrónico *</label>
-      <input id="{{ form.email.id_for_label }}" name="email" type="email" maxlength="254" autocomplete="email" required value="{{ form.email.value|default_if_none:'' }}"{% if form.email.errors %} aria-describedby="email-error" aria-invalid="true"{% endif %}>
-      {% if form.email.errors %}<p id="email-error" class="field-error">{{ form.email.errors|join:' ' }}</p>{% endif %}
-    </div>
-    <p class="contact-privacy">Usaremos los datos que proporciones únicamente para atender este mensaje. Enviar el formulario no te suscribe a comunicaciones comerciales. Consulta la <a href="{% url 'privacy' %}">página de privacidad</a>; su aviso definitivo y modalidad jurídica están pendientes de revisión antes de producción.</p>
-    <button type="submit">Enviar mensaje</button>
-  </form>
-</section>
+  <div class="contact-layout">
+    <section class="contact-panel" aria-labelledby="contact-form-title">
+      <h2 id="contact-form-title">Escribe tu mensaje</h2>
+      <p>Todos los campos son obligatorios.</p>
+      <form method="post" action="{% url 'contact' %}" novalidate>
+        {% csrf_token %}
+        {% if form.errors %}
+          <div class="contact-error-summary" role="alert" tabindex="-1">
+            <strong>Revisa estos campos antes de continuar:</strong>
+            <ul>
+              {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+              {% if form.name.errors %}<li><a href="#id_name">{{ form.name.errors|join:' ' }}</a></li>{% endif %}
+              {% if form.email.errors %}<li><a href="#id_email">{{ form.email.errors|join:' ' }}</a></li>{% endif %}
+              {% if form.category.errors %}<li><a href="#id_category_comment">{{ form.category.errors|join:' ' }}</a></li>{% endif %}
+              {% if form.message.errors %}<li><a href="#id_message">{{ form.message.errors|join:' ' }}</a></li>{% endif %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <div class="contact-field">
+          <label for="id_name">Nombre</label>
+          <input id="id_name" name="name" type="text" autocomplete="name" maxlength="120" required
+                 value="{{ form.name.value|default_if_none:'' }}"
+                 {% if form.name.errors %}aria-invalid="true" aria-describedby="name-error" autofocus{% endif %}>
+          {% if form.name.errors %}<p class="field-error" id="name-error">{{ form.name.errors|join:' ' }}</p>{% endif %}
+        </div>
+
+        <div class="contact-field">
+          <label for="id_email">Correo electrónico</label>
+          <input id="id_email" name="email" type="email" autocomplete="email" maxlength="254" required
+                 value="{{ form.email.value|default_if_none:'' }}"
+                 {% if form.email.errors %}aria-invalid="true" aria-describedby="email-error"{% if not form.name.errors %} autofocus{% endif %}{% endif %}>
+          {% if form.email.errors %}<p class="field-error" id="email-error">{{ form.email.errors|join:' ' }}</p>{% endif %}
+        </div>
+
+        <fieldset class="contact-field">
+          <legend>Tipo de mensaje</legend>
+          <div class="choices">
+            {% for value,label in form.fields.category.choices %}
+              {% if value %}
+                <label class="choice">
+                  <input type="radio" id="id_category_{{ value }}" name="category" value="{{ value }}" required
+                         {% if form.category.value == value %}checked{% endif %}
+                         {% if form.category.errors %}aria-invalid="true" aria-describedby="category-error"
+                         {% if value == 'comment' and not form.name.errors and not form.email.errors %}autofocus{% endif %}{% endif %}>
+                  <span><b>{{ label }}</b><small>{% if value == 'comment' %}Una observación sobre el portal. No implica compromiso de respuesta.{% else %}Si esperas respuesta. Se le da seguimiento.{% endif %}</small></span>
+                </label>
+              {% endif %}
+            {% endfor %}
+          </div>
+          {% if form.category.errors %}<p class="field-error" id="category-error">{{ form.category.errors|join:' ' }}</p>{% endif %}
+        </fieldset>
+
+        <div class="contact-field">
+          <label for="id_message">Mensaje</label>
+          <textarea id="id_message" name="message" rows="6" maxlength="3000" required
+                    aria-describedby="message-help{% if form.message.errors %} message-error{% endif %}"
+                    {% if form.message.errors %}aria-invalid="true"{% if not form.name.errors and not form.email.errors and not form.category.errors %} autofocus{% endif %}{% endif %}>{{ form.message.value|default_if_none:'' }}</textarea>
+          <p class="field-help" id="message-help">Hasta 3000 caracteres. Evita incluir datos confidenciales.</p>
+          {% if form.message.errors %}<p class="field-error" id="message-error">{{ form.message.errors|join:' ' }}</p>{% endif %}
+        </div>
+
+        <p class="contact-privacy">Usaremos los datos que proporciones únicamente para atender este mensaje. Enviar el formulario no te suscribe a comunicaciones comerciales. Consulta la <a href="{% url 'privacy' %}">página de privacidad</a>.</p>
+        <button class="tool-action tool-action-primary" type="submit">Enviar mensaje</button>
+      </form>
+    </section>
+
+    <aside class="contact-context" aria-labelledby="contact-context-title">
+      <p class="eyebrow">Antes de escribir</p>
+      <h2 id="contact-context-title">¿Buscas orientación sobre tu Check PyME?</h2>
+      <p>Se solicita desde el resultado del diagnóstico, no desde este formulario.</p>
+      <a class="tool-action tool-action-secondary" href="{% url 'entry' %}">Ir al Check PyME <span aria-hidden="true">→</span></a>
+    </aside>
+  </div>
+</div>
 {% endblock %}
