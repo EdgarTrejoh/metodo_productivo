@@ -1,29 +1,72 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Tienda digital | Método Productivo{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store.css' %}">{% endblock %}
 {% block main_class %}interior-main store-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with current='Tienda' %}
-<section class="store-intro" aria-labelledby="page-title">
-  <p class="eyebrow">Herramientas digitales</p>
-  <h1 id="page-title">Tienda digital</h1>
-  <p class="interior-lead">{% if products %}Explora los productos digitales publicados. Los productos preparados pueden comprarse con Stripe TEST.{% else %}Aquí encontrarás productos digitales cuando estén publicados.{% endif %}</p>
-  <p class="store-recovery-link">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras</a>.</p>
+<div class="store-shell">
+  {% include 'includes/breadcrumb.html' with current='Tienda' %}
+</div>
+<section class="store-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Tienda</p>
+  <h1 id="page-title">Material digital para <span>aplicar desde hoy.</span></h1>
+  <p class="interior-lead">Guías y plantillas descargables para ordenar tus finanzas y tu negocio. Consulta las fichas para conocer el contenido y las condiciones de cada producto.</p>
+  <p class="hero-recovery">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras →</a></p>
 </section>
-<section class="published-content" aria-labelledby="products-title">
-  <h2 id="products-title">Productos publicados</h2>
-  {% if products %}
-  <div class="article-grid store-grid">
-    {% for product in products %}
-    <article class="article-card store-card">
-      {% if product.image %}<img class="article-card-image" src="{{ product.image.thumbnail_url }}" alt="{{ product.image.alt_text }}" loading="lazy">{% else %}<div class="store-card-placeholder">Producto digital</div>{% endif %}
-      <p class="eyebrow">Versión {{ product.version }}</p>
-      <h3><a href="{% url 'store_detail' product.slug %}">{{ product.name }}</a></h3>
-      <p>{{ product.summary }}</p>
-      <p class="store-price">{{ product.price|floatformat:2 }} {{ product.currency }}</p>
-      <a class="text-link" href="{% url 'store_detail' product.slug %}">Ver ficha <span aria-hidden="true">→</span></a>
-    </article>
-    {% endfor %}
+
+<div class="store-shell store-body">
+  <section aria-labelledby="products-title">
+    <div class="store-heading"><h2 id="products-title">Catálogo</h2></div>
+    {% if products %}
+      <div class="store-grid" data-count="{{ products|length }}">
+        {% for product in products %}
+          <article class="store-card">
+            {% if product.image %}
+              <div class="store-cover">
+                <img class="article-card-image" src="{{ product.image.thumbnail_url }}" alt="{{ product.image.alt_text }}" loading="lazy">
+              </div>
+            {% else %}
+              <div class="store-cover store-card-placeholder" aria-hidden="true"></div>
+            {% endif %}
+            <div class="store-card-body">
+              <span class="version">Versión {{ product.version }}</span>
+              <h3><a href="{% url 'store_detail' product.slug %}">{{ product.name }}</a></h3>
+              <p class="store-summary">{{ product.summary }}</p>
+              <div class="store-foot">
+                {% with amount=product.price|floatformat:2 %}
+                  <data class="catalog-price" value="{{ amount }} {{ product.currency }}">${{ amount }} <small>{{ product.currency }}</small></data>
+                {% endwith %}
+                <span class="go" aria-hidden="true">Ver ficha →</span>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state" role="group" aria-label="Todavía no hay productos digitales publicados">
+        <h3>Estamos preparando los primeros productos</h3>
+        <p>Mientras tanto, puedes descargar una plantilla gratuita o probar una de las herramientas.</p>
+        <div class="acts">
+          <a class="tool-action tool-action-primary" href="{% url 'resources' %}">Ver los recursos gratuitos <span aria-hidden="true">→</span></a>
+          <a class="tool-action tool-action-secondary" href="{% url 'tools' %}">Probar una herramienta <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="how" aria-labelledby="how-title">
+    <h2 id="how-title">Cómo funciona</h2>
+    <p class="how-note">Para productos habilitados para compra.</p>
+    <ol>
+      <li><b>Elige tu producto</b><span>Revisa la ficha para ver de qué trata y qué incluye.</span></li>
+      <li><b>Paga en línea</b><span>El pago se hace con Stripe. No necesitas crear una cuenta.</span></li>
+      <li><b>Recibe tu acceso</b><span>Te enviamos el acceso por correo. Puedes solicitar la recuperación conforme a las condiciones de entrega.</span></li>
+    </ol>
+  </section>
+
+  <div class="recover-bar">
+    <p><strong>¿Ya compraste?</strong> Solicita la recuperación con el correo de compra, sujeta a la vigencia y los accesos disponibles según las condiciones de entrega.</p>
+    <a class="tool-action tool-action-secondary" href="{% url 'store_recover' %}">Recuperar mi acceso <span aria-hidden="true">→</span></a>
   </div>
-  {% else %}<p class="content-empty">Todavía no hay productos digitales publicados. Aquí aparecerán cuando su información haya sido revisada.</p>{% endif %}
-</section>
+</div>
 {% endblock %}

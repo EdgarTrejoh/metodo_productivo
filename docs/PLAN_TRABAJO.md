@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). Ese día el promotor también aceptó [HV-08.01 · TI-01](#evidencia-de-hv-0801). UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -27,8 +27,9 @@
 | HV-05 · PU-06 · Contenidos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-05) |
 | HV-06 · PU-09 · Contacto V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-06) |
 | HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 18 pantallas fuera de los cierres HV-01 a HV-07 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-08.01 · TI-01 · Catálogo de Tienda V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0801) |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-02–TI-06 | 17 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07 y HV-08.01 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -468,3 +469,27 @@ Las altas nuevas de artículo, video y producto se realizaron desde Django Admin
 El candidato funcional local TEST `a28c735a28446e6b093eb917c9b186fea97c2bba`, identificado por la etiqueta anotada local `mp-int-02-local-functional-2026-12-11`, aprobó 422/422 pruebas PostgreSQL y 5/5 JavaScript. La primera corrida fallida (421/422) y su corrección focalizada se conservan como historial. La [matriz vigente de 34 observaciones](MP-INT-02_BACKLOG_OBSERVACIONES_2026-11-27.md) y la [evidencia técnica](MP-INT-02_IMPLEMENTACION_LOCAL_2026-11-26.md) sustituyen las afirmaciones de estado provisional de los cortes anteriores **sólo para conocer el estado actual**; esos cortes permanecen intactos como historia.
 
 OBS-03 se cierra en alcance local por la trazabilidad de commits, cambios preservados y candidato reconciliado; OBS-06 se cierra en alcance local mediante esta actualización del plan sin borrar su historia. Las cinco variantes rastreadas aún pendientes en `main` siguen preservadas para selección editorial o visual posterior. OBS-05 conserva pendiente la decisión sobre datos históricos no sintéticos: las transacciones sintéticas TEST se preservan como evidencia y **se excluyen del traslado a producción**. No se infiere de estos cierres una fusión con `main`, aceptación de staging ni habilitación de cobros LIVE. La apertura informativa y la tienda comercial tienen gates distintos en el backlog; O-02 y la autorización de despliegue siguen pendientes.
+
+### Referencia visual de HV-08.01
+
+El 15 de diciembre de 2026 el promotor aprobó el diseño del catálogo TI-01 del archivo `MP_Store_V03-E.html`, SHA-256 `b7fdbec7d4af7782fc4fa5eeffbdf81d2062006367c349f84fb3f36281712fe4`. Esta referencia se suma a los siete prototipos de v1.6. La base de integración es `6a8185024c91dee0a1c430050ead7af0036e97d1`.
+
+La decisión del promotor sustituye la visibilidad condicionada del prototipo. «Cómo funciona» conserva sus tres pasos y la aclaración «Para productos habilitados para compra.» en todo momento, incluso sin productos o con la compra deshabilitada. La guía es informativa e independiente de la disponibilidad comercial y financiera. El alcance se limita al catálogo de `/tienda/`. TI-02 a TI-06 quedan fuera de esta intervención.
+
+### Evidencia de HV-08.01
+
+El 15 de diciembre de 2026 el promotor aceptó definitivamente la implementación del catálogo de Tienda V03-E (TI-01). Aceptó los seis estados comprobados, la guía «Cómo funciona» siempre visible e independiente del flujo financiero y la conservación de las condiciones comerciales, rutas y reglas de negocio. Aceptó sin correcciones las variaciones menores de renderizado en el logotipo, imágenes y bordes de las capturas de control.
+
+Se conservan las 30 capturas y los resultados de la integración sin repetir pruebas locales durante el cierre.
+
+| Catálogo operativo | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Inicial](../qa_artifacts/hv08-01-store-live-1365x900.png) | [Completa](../qa_artifacts/hv08-01-store-live-1365x900-full.png) |
+| 390 × 844 | [Inicial](../qa_artifacts/hv08-01-store-live-390x844.png) | [Completa](../qa_artifacts/hv08-01-store-live-390x844-full.png) |
+| 369 × 545 | [Inicial](../qa_artifacts/hv08-01-store-live-369x545.png) | [Completa](../qa_artifacts/hv08-01-store-live-369x545-full.png) |
+
+- Se compararon el catálogo operativo de tres productos y cinco variantes en memoria. Se comprobó el [catálogo vacío](../qa_artifacts/hv08-01-store-empty-390x844-full.png), un producto [sin imagen](../qa_artifacts/hv08-01-store-one-1365x900-full.png) con compra deshabilitada y habilitada, un producto [con imagen](../qa_artifacts/hv08-01-store-image-390x844-full.png) y [varios productos con textos extensos](../qa_artifacts/hv08-01-store-many-390x844-full.png).
+- Las 54 comparaciones del contenido en nueve tamaños coincidieron al igualar los datos y aplicar la decisión del promotor. No hubo desbordamiento horizontal. Se verificaron los tres pasos, los resúmenes completos, precios, moneda, foco, teclado, puntero y movimiento reducido.
+- Las tres fichas y la recuperación respondieron HTTP 200. Pasaron las cinco pruebas focalizadas en memoria. Se revisaron las siete pantallas aceptadas anteriormente. No se modificaron productos operativos ni se realizaron compras TEST.
+
+UAT-05 permanece abierta para las 17 pantallas restantes y los elementos complementarios. HV-08.02 / TI-02 requiere autorización expresa del promotor.
