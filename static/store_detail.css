@@ -1,0 +1,88 @@
+/* HV-08.02 · Ficha del producto V03-E */
+.site-main.detail-main {
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+.site-nav a[aria-current="location"] {text-decoration:none; box-shadow:inset 0 -3px 0 var(--green)}
+.detail-shell {max-width:1240px; margin:0 auto; padding:0 28px}
+.detail-main .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.detail-main :is(h1,h2) {font-family:inherit; font-weight:700; line-height:1.12}
+:where(.detail-main) p {margin:0}
+
+.detail-main .breadcrumb ol {flex-wrap:wrap;overflow-wrap:anywhere}
+.detail-main .breadcrumb li {min-width:0; align-items:normal}
+/* Evitar que versiones o resúmenes sin espacios ensanchen la ficha. */
+.detail-hero {overflow-wrap:anywhere; background:var(--navy); color:#fff; padding:56px max(28px,calc((100% - 1184px)/2)) 60px}
+.detail-hero .eyebrow {color:#9cebdd; font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+.detail-hero h1 {color:#fff; max-width:900px; font-size:clamp(2.2rem,3.8vw,3.3rem); font-weight:700; letter-spacing:-.04em; line-height:1.1; margin:12px 0 16px; overflow-wrap:anywhere}
+.detail-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+
+.buybox .tool-action {
+  min-height:46px;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+  transition:background .16s;
+}
+.buybox .tool-action-primary {background:var(--green); color:#052b25; border:1px solid transparent}
+.buybox .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+
+/* Ficha */
+.detail-grid {display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); grid-template-areas:"copy buy"; gap:28px; align-items:start; padding-top:28px}
+.detail-copy {grid-area:copy; display:grid; gap:22px; min-width:0; overflow-wrap:anywhere}
+.detail-cover {margin:0; border:1px solid var(--border); border-radius:5px; overflow:hidden; background:#fff}
+.detail-cover img {display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:contain}
+.detail-section {background:#fff; border:1px solid var(--border); border-top:3px solid var(--green); border-radius:5px; padding:28px}
+.detail-section h2 {font-size:1.4rem; font-weight:700; letter-spacing:-.02em; margin:0 0 12px}
+.detail-section p {color:#43566a; white-space:pre-line}
+.detail-section ul {margin:0; padding-left:0; list-style:none; display:grid; gap:9px}
+.detail-section li {position:relative; padding-left:26px; color:#43566a}
+.detail-section li:before {content:""; position:absolute; left:2px; top:.62em; width:10px; height:10px; border-radius:2px; background:var(--green)}
+/* Caja de compra */
+.buybox {--box-inset:20px; grid-area:buy; position:static; background:#fff; border:1px solid var(--border); border-top:3px solid var(--green); border-radius:5px; padding:26px; min-width:0; overflow-wrap:anywhere}
+.buybox .label {font-size:.8rem; font-weight:700; color:#526677; text-transform:uppercase; letter-spacing:.08em}
+.detail-price {font-weight:700; font-size:2.1rem; line-height:1.15; color:var(--navy); font-variant-numeric:tabular-nums; margin:4px 0 18px}
+.detail-price small {font-size:.85rem; font-weight:600; color:#526677}
+.buybox .tool-action {width:100%}
+.test-note {margin-top:10px; font-size:.82rem; color:#654b20; background:#f5f0e5; padding:9px 12px; border-left:3px solid #9a723c}
+.steps {margin:20px 0 0; padding-left:22px; display:grid; gap:7px; font-size:.9rem; color:#43566a}
+.trust {list-style:none; margin:18px 0 0; padding:16px 0 0; border-top:1px solid #e3eaeb; display:grid; gap:8px; font-size:.88rem; color:#43566a}
+.trust li {position:relative; padding-left:24px}
+.trust li:before {content:"✓"; position:absolute; left:0; color:#075d4a; font-weight:800}
+.unavailable {background:#f5f0e5; color:#654b20; padding:14px 16px; border-left:3px solid #9a723c; font-size:.94rem}
+.unavail-acts {display:grid; gap:10px; margin-top:14px}
+.meta {margin:20px 0 0; padding-top:16px; border-top:1px solid #e3eaeb; font-size:.9rem}
+.meta div {display:flex; justify-content:space-between; gap:12px}
+.meta dt {color:#526677}
+.meta dd {margin:0; font-weight:700; color:var(--navy)}
+.meta-link {display:inline-block; margin-top:12px; font-size:.88rem; font-weight:700}
+.recovery {margin-top:18px; padding-top:16px; border-top:1px solid #e3eaeb; font-size:.88rem; color:#43566a}
+.preview-notice {background:#f5f0e5; color:#654b20; padding:14px 16px; border-left:3px solid #9a723c; margin-top:20px}
+.detail-return {margin:28px 0 0}
+
+.detail-cover figcaption {padding:10px 16px;color:#526677;font-size:.85rem;overflow-wrap:anywhere}
+.detail-grid:not(:has(.buybox)) {grid-template-columns:minmax(0,1fr);grid-template-areas:"copy"}
+#entrega {scroll-margin-top:20px}
+
+@media (max-width:1050px) {
+  .detail-hero {padding:44px 28px}
+}
+@media (min-width:851px) {
+  .buybox.sticky-fit {position:sticky;top:var(--box-inset)}
+}
+@media (max-width:850px) {
+  .detail-grid {grid-template-columns:minmax(0,1fr);grid-template-areas:"buy" "copy";gap:20px}
+}
+@media (max-width:760px) {
+  .detail-shell {padding-inline:16px}
+  .detail-hero {padding:32px 18px 36px}
+  .detail-grid {padding-top:20px}
+  .detail-section,.buybox {padding:22px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .buybox .tool-action {transition:none}
+}

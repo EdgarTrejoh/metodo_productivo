@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). Ese día el promotor también aceptó [HV-08.01 · TI-01](#evidencia-de-hv-0801). UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). Ese día el promotor también aceptó [HV-08.01 · TI-01](#evidencia-de-hv-0801) y [HV-08.02 · TI-02](#evidencia-de-hv-0802). UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -28,8 +28,9 @@
 | HV-06 · PU-09 · Contacto V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-06) |
 | HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
 | HV-08.01 · TI-01 · Catálogo de Tienda V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0801) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-02–TI-06 | 17 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07 y HV-08.01 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-08.02 · TI-02 · Ficha del producto V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0802) |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-03–TI-06 | 16 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01 y HV-08.02 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -492,4 +493,29 @@ Se conservan las 30 capturas y los resultados de la integración sin repetir pru
 - Las 54 comparaciones del contenido en nueve tamaños coincidieron al igualar los datos y aplicar la decisión del promotor. No hubo desbordamiento horizontal. Se verificaron los tres pasos, los resúmenes completos, precios, moneda, foco, teclado, puntero y movimiento reducido.
 - Las tres fichas y la recuperación respondieron HTTP 200. Pasaron las cinco pruebas focalizadas en memoria. Se revisaron las siete pantallas aceptadas anteriormente. No se modificaron productos operativos ni se realizaron compras TEST.
 
-UAT-05 permanece abierta para las 17 pantallas restantes y los elementos complementarios. HV-08.02 / TI-02 requiere autorización expresa del promotor.
+UAT-05 permanece abierta para las 17 pantallas restantes y los elementos complementarios.
+
+### Referencia visual de HV-08.02
+
+El 15 de diciembre de 2026 el promotor aprobó el diseño de la ficha comercial TI-02, archivo `MP_StoreDetail_V03-E.html`, SHA-256 `e3bb23f4ecc236cb5ba484ed9335bb65a5aa69a7ed088c4d8294ebe3b18ac86b`. Base de integración `7aec21d8712fb19c7423f2a5df1946f87d1e674f`.
+
+La ficha muestra la portada completa solo si existe. La caja de compra precede al contenido en móvil y permanece fija al desplazarse en escritorio solo si cabe completa. En la vista previa privada se conservan los datos registrados y se omite la caja solo si carece de datos aplicables. No se ofrecen compra ni recuperación en esa vista. La autorización se limita a TI-02 y conserva el flujo comercial TEST vigente.
+
+### Evidencia de HV-08.02
+
+El 15 de diciembre de 2026 el promotor aceptó definitivamente la Ficha del producto V03-E (TI-02). Aceptó los ocho estados comprobados, las vistas previas privadas, el comportamiento sticky de la caja de compra mediante `store_detail.js`, la actualización de las pruebas focalizadas y la conservación de los contratos comerciales y financieros.
+
+Se conservaron las 44 capturas y los resultados de la integración sin repetir pruebas locales durante el cierre.
+
+| Simulador de crédito | Vista inicial | Página completa |
+|---|---|---|
+| 1365 × 900 | [Inicial](../qa_artifacts/hv08-02-detail-live-1365x900.png) | [Completa](../qa_artifacts/hv08-02-detail-live-1365x900-full.png) |
+| 390 × 844 | [Inicial](../qa_artifacts/hv08-02-detail-live-390x844.png) | [Completa](../qa_artifacts/hv08-02-detail-live-390x844-full.png) |
+| 369 × 545 | [Inicial](../qa_artifacts/hv08-02-detail-live-369x545.png) | [Completa](../qa_artifacts/hv08-02-detail-live-369x545-full.png) |
+
+- Coincidieron exactamente 77 de 81 comparaciones del contenido en nueve resoluciones. El promotor aceptó sin correcciones las cuatro variaciones de 238 píxeles cada una a 1051 px en la guía de compra. No hubo desbordamiento horizontal.
+- Se revisaron productos con compra TEST habilitada y [sin compra](../qa_artifacts/hv08-02-detail-off-1365x900-full.png), con imagen completa y [sin portada](../qa_artifacts/hv08-02-detail-second-1365x900-full.png), [textos y precios extensos](../qa_artifacts/hv08-02-detail-long-390x844-full.png) y condiciones de entrega presentes o [ausentes](../qa_artifacts/hv08-02-detail-noTerms-390x844-full.png).
+- Las vistas previas [completa](../qa_artifacts/hv08-02-detail-preview-1365x900-full.png) e [incompleta](../qa_artifacts/hv08-02-detail-partial-1365x900-full.png) conservaron la privacidad y omitieron compra y recuperación. La caja apareció antes del contenido en móvil. En escritorio permaneció visible al desplazarse a [900 px](../qa_artifacts/hv08-02-detail-scroll-1365x900.png) y 1050 px de alto, y siguió el flujo normal a [480 px](../qa_artifacts/hv08-02-detail-scroll-1365x480.png) y 600 px.
+- Pasaron las siete pruebas focalizadas. Se verificaron POST, CSRF, correspondencia de `intent` con la sesión y autorización de la vista previa. No se inició ninguna compra ni se generaron eventos financieros.
+
+UAT-05 sigue abierta para las 16 pantallas restantes y los elementos complementarios. HV-08.03 / TI-03 requiere instrucciones expresas del promotor.

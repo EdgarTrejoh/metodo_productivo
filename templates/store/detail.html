@@ -1,35 +1,111 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}{{ product.name }} | Tienda | Método Productivo{% endblock %}
 {% block meta_description %}{{ product.summary }}{% endblock %}
 {% block seo_meta %}{% if preview %}<meta name="robots" content="noindex,nofollow">{% endif %}{% endblock %}
-{% block main_class %}interior-main store-main{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store_detail.css' %}">{% endblock %}
+{% block main_class %}interior-main detail-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current=product.name %}
-<article class="store-detail">
-  {% if preview %}<p class="editorial-preview-notice">Vista previa privada del producto guardado. Los campos vacíos aún no aparecerán en la ficha pública.</p>{% endif %}
-  <header class="store-intro">
-    <p class="eyebrow">Producto digital{% if product.version %} · Versión {{ product.version }}{% endif %}</p>
-    <h1>{{ product.name }}</h1>
-    {% if product.summary %}<p class="interior-lead">{{ product.summary }}</p>{% endif %}
-  </header>
-  {% if product.image %}<figure class="store-image"><img src="{{ product.image.public_url }}" alt="{{ product.image.alt_text }}"><figcaption>{{ product.image.description }}</figcaption></figure>{% else %}<div class="store-image-placeholder">Producto digital</div>{% endif %}
-  <div class="store-detail-grid">
-    <div class="store-copy">
-      {% if product.description %}<section><h2>Descripción</h2><p>{{ product.description|linebreaksbr }}</p></section>{% endif %}
-      {% if product.benefits %}<section><h2>Beneficios</h2><p>{{ product.benefits|linebreaksbr }}</p></section>{% endif %}
-      {% if product.contents %}<section><h2>Contenido</h2><p>{{ product.contents|linebreaksbr }}</p></section>{% endif %}
-      {% if show_test_checkout and not preview %}<section class="store-purchase-guide" aria-labelledby="purchase-guide-title"><h2 id="purchase-guide-title">Cómo funciona la compra</h2><ol><li>Inicia la compra de este producto en Stripe Checkout TEST.</li><li>Indica allí el correo al que deseas recibir el acceso.</li><li>Cuando se confirme el pago, recibirás el acceso al archivo digital por correo.</li></ol><p>Consulta el plazo y el límite de descargas en las condiciones de entrega de esta ficha.</p></section>{% endif %}
+<div class="detail-shell">
+  {% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current=product.name %}
+</div>
+<section class="detail-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Producto digital{% if product.version.strip %} <span>· Versión {{ product.version }}</span>{% endif %}</p>
+  <h1 id="page-title">{{ product.name }}</h1>
+  {% if product.summary.strip %}<p class="interior-lead">{{ product.summary }}</p>{% endif %}
+</section>
+
+<div class="detail-shell">
+  {% if preview %}
+    <p class="preview-notice">Vista previa privada del producto guardado. Los campos vacíos aún no aparecerán en la ficha pública.</p>
+  {% endif %}
+  <div class="detail-grid">
+    {% if not preview or product.price != None or product.version.strip or product.delivery_terms.strip %}
+      <aside class="buybox" id="buybox" aria-label="Compra y detalles del producto">
+        {% if product.price != None %}
+          <p class="label">Precio</p>
+          {% with amount=product.price|floatformat:2 %}
+            <p class="detail-price"><data value="{{ amount }} {{ product.currency }}">${{ amount }}{% if product.currency %} <small>{{ product.currency }}</small>{% endif %}</data></p>
+          {% endwith %}
+        {% endif %}
+
+        {% if show_test_checkout and not preview %}
+          <form action="{% url 'store_checkout' product.slug %}" method="post">
+            {% csrf_token %}
+            <input type="hidden" name="intent" value="{{ checkout_intent }}">
+            <button class="tool-action tool-action-primary" type="submit" aria-describedby="test-note">Comprar con Stripe TEST</button>
+          </form>
+          <p class="test-note" id="test-note">Modo de prueba: pago simulado con tarjeta de prueba; no se realizan cargos reales.</p>
+          <ol class="steps" aria-label="Cómo funciona la compra">
+            <li>Inicia la compra en Stripe Checkout.</li>
+            <li>Indica allí el correo para recibir el acceso.</li>
+            <li>Al confirmarse el pago, recibes el acceso por correo. No necesitas crear una cuenta.</li>
+          </ol>
+          <ul class="trust"><li>Pago en línea con Stripe</li></ul>
+        {% elif not preview %}
+          <p class="unavailable">La compra en línea todavía no está disponible.</p>
+          <div class="unavail-acts">
+            <a class="tool-action tool-action-secondary" href="{% url 'contact' %}">Escríbenos si te interesa</a>
+            <a class="tool-action tool-action-secondary" href="{% url 'store' %}">Ver otros productos</a>
+          </div>
+        {% endif %}
+
+        {% if product.version.strip %}
+          <dl class="meta"><div><dt>Versión</dt><dd>{{ product.version }}</dd></div></dl>
+        {% endif %}
+        {% if product.delivery_terms.strip %}
+          <a class="meta-link" href="#entrega">Ver condiciones de entrega</a>
+        {% endif %}
+        {% if not preview %}
+          <p class="recovery">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras</a>, conforme a la vigencia y los accesos disponibles.</p>
+        {% endif %}
+      </aside>
+    {% endif %}
+
+    <div class="detail-copy">
+      {% if product.image %}
+        <figure class="detail-cover">
+          <img src="{{ product.image.public_url }}" alt="{{ product.image.alt_text }}">
+          {% if product.image.description.strip %}<figcaption>{{ product.image.description }}</figcaption>{% endif %}
+        </figure>
+      {% endif %}
+      {% if product.description.strip %}
+        <section class="detail-section">
+          <h2>Descripción</h2>
+          <p>{{ product.description }}</p>
+        </section>
+      {% endif %}
+      {% if product.benefits.strip %}
+        <section class="detail-section">
+          <h2>Beneficios</h2>
+          <ul>
+            {% for benefit in product.benefits.splitlines %}
+              {% if benefit.strip %}<li>{{ benefit }}</li>{% endif %}
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+      {% if product.contents.strip %}
+        <section class="detail-section">
+          <h2>Contenido</h2>
+          <p>{{ product.contents }}</p>
+        </section>
+      {% endif %}
+      {% if product.software_requirements.strip %}
+        <section class="detail-section">
+          <h2>Requisitos de software</h2>
+          <p>{{ product.software_requirements }}</p>
+        </section>
+      {% endif %}
+      {% if product.delivery_terms.strip %}
+        <section class="detail-section" id="entrega" tabindex="-1">
+          <h2>Condiciones de entrega</h2>
+          <p>{{ product.delivery_terms }}</p>
+        </section>
+      {% endif %}
     </div>
-    <aside class="store-facts" aria-label="Detalles del producto">
-      {% if product.price %}<p class="store-fact-price"><strong>Precio</strong><span>{{ product.price|floatformat:2 }} {{ product.currency }}</span></p>{% endif %}
-      {% if show_test_checkout and not preview %}<form action="{% url 'store_checkout' product.slug %}" method="post">{% csrf_token %}<input type="hidden" name="intent" value="{{ checkout_intent }}"><button class="button store-test-checkout" type="submit">Comprar con Stripe TEST</button></form><p class="store-test-note">Indicarás el correo para la entrega en Stripe Checkout. Pago simulado con tarjeta de prueba; no se realizan cargos reales.</p>{% endif %}
-      {% if product.version %}<p><strong>Versión</strong><span>{{ product.version }}</span></p>{% endif %}
-      {% if product.software_requirements %}<p><strong>Requisitos de software</strong><span>{{ product.software_requirements|linebreaksbr }}</span></p>{% endif %}
-      {% if product.delivery_terms %}<p><strong>Condiciones de entrega</strong><span>{{ product.delivery_terms|linebreaksbr }}</span></p>{% endif %}
-      {% if not show_test_checkout and not preview %}<p class="store-unavailable">La compra en línea todavía no está disponible.</p>{% endif %}
-      {% if not preview %}<p class="store-recovery-link">¿Ya compraste? <a href="{% url 'store_recover' %}">Recupera el acceso a tus compras</a>.</p>{% endif %}
-    </aside>
   </div>
-  <p class="article-return"><a href="{% url 'store' %}">← Volver a la tienda</a></p>
-</article>
+  <p class="detail-return"><a href="{% url 'store' %}">← Volver a la tienda</a></p>
+</div>
 {% endblock %}
+{% block extra_scripts %}<script src="{% static 'store_detail.js' %}" defer></script>{% endblock %}
