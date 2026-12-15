@@ -1,0 +1,106 @@
+/* HV-08.05 · Acceso y descarga V03-E */
+.site-main.access-main {
+  --amber: #9a723c;
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+.site-nav a[aria-current="location"] {text-decoration:none; box-shadow:inset 0 -3px 0 var(--green)}
+.access-wrap {max-width:1240px; margin:0 auto; padding:0 28px}
+.access-main .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.access-main :is(h1,h2) {font-family:inherit; font-weight:700; line-height:1.12}
+:where(.access-main) p {margin:0}
+
+.access-main .breadcrumb ol {flex-wrap:wrap;overflow-wrap:anywhere}
+.access-main .breadcrumb li {min-width:0; align-items:normal}
+.access-hero {overflow-wrap:anywhere; background:var(--navy); color:#fff; padding:56px max(28px,calc((100% - 1184px)/2)) 60px}
+.access-hero .eyebrow {color:#9cebdd; font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+.access-hero h1 {color:#fff; max-width:900px; font-size:clamp(2.2rem,3.8vw,3.3rem); font-weight:700; letter-spacing:-.04em; line-height:1.1; margin:12px 0 16px; overflow-wrap:anywhere}
+.access-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+
+.access-shell .tool-action {
+  min-height:46px;
+  cursor:pointer;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+  transition:background .16s;
+}
+.access-shell .tool-action-primary {background:var(--green); color:#052b25; border:1px solid transparent}
+.access-shell .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+
+.access-shell [hidden] {display:none}
+.actions .text-link {font-size:.92rem; font-weight:700; text-decoration:underline}
+#download-form {margin:0}
+/* Acceso */
+.access-shell {padding-top:30px; max-width:1060px}
+.access-grid {display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:24px; align-items:start}
+.access-panel,.receipt,.denied {background:#fff; border:1px solid var(--border); border-radius:5px; padding:28px; min-width:0; overflow-wrap:anywhere}
+.access-panel {border-top:3px solid var(--green)}
+.access-panel[data-state="partial"] {border-top-color:var(--amber)}
+.access-panel[data-state="exhausted"] {border-top-color:#6f8896}
+.denied {max-width:760px; border-top:3px solid var(--amber)}
+.state-label {display:flex; align-items:center; gap:9px; font-size:.78rem; font-weight:700; letter-spacing:.06em; color:#526677; text-transform:uppercase; margin-bottom:12px}
+.state-label:before {content:""; width:10px; height:10px; border-radius:50%; background:var(--green); flex-shrink:0}
+.access-panel[data-state="partial"] .state-label:before,.denied .state-label:before {background:var(--amber)}
+.access-panel[data-state="exhausted"] .state-label:before {background:#6f8896}
+.access-panel h2,.denied h2,.receipt h2 {font-size:1.5rem; font-weight:700; letter-spacing:-.02em; margin:0 0 6px}
+.version {font-size:.9rem; font-weight:600; color:#526677; margin-bottom:16px}
+.access-panel p,.denied p {color:#43566a}
+.state-message {font-size:1.02rem; margin-bottom:18px}
+.stats {margin:0 0 20px; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--border); border-radius:5px}
+.stats>div {padding:16px 18px; min-width:0; overflow-wrap:anywhere}
+.stats>div+div {border-left:1px solid var(--border)}
+.stats dt {font-size:.82rem; color:#526677; margin-bottom:4px}
+.stats dd {margin:0; font-weight:700; color:var(--navy)}
+.quota {font-size:2.6rem; line-height:1.1; font-variant-numeric:tabular-nums}
+.valid-until {font-size:1.1rem; line-height:1.35; padding-top:.45rem}
+.notice {background:#f5f0e5; color:#654b20!important; border-left:3px solid var(--amber); padding:12px 14px; margin:0 0 18px; font-size:.92rem}
+.notice:empty {display:none}
+.access-panel .tool-action,.denied .tool-action {width:100%}
+.access-note {font-size:.88rem; margin-top:12px}
+.access-status {margin-top:10px; font-size:.9rem; color:#43566a; min-height:1.4em}
+.access-status:empty {display:none}
+.lost {margin-top:20px; padding-top:16px; border-top:1px solid #e3eaeb; font-size:.9rem}
+.lost a {font-weight:700}
+.actions {display:flex; flex-direction:column; gap:12px; margin-top:20px}
+.actions .text-link {align-self:flex-start; padding:6px 0}
+.guide {margin-bottom:6px}
+
+/* Resumen */
+.receipt dl {margin:0}
+.receipt dl>div {padding:12px 0; border-bottom:1px solid #dce5e5}
+.receipt dl>div:last-child {border-bottom:0}
+.receipt dt {font-size:.83rem; color:#526677}
+.receipt dd {margin:4px 0 0; font-weight:700; color:var(--navy); overflow-wrap:anywhere}
+.ref-row {display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px}
+.ref {min-width:0; overflow-wrap:anywhere; font-size:.92rem; font-variant-numeric:tabular-nums}
+.copy {font:700 .8rem var(--portal-font); border:1px solid #007a63; background:#fff; color:var(--navy); border-radius:4px; padding:5px 10px; cursor:pointer; min-height:44px}
+.copy:hover {background:#e6f8f3}
+.copy-status {font-size:.8rem; color:#075d4a; font-weight:600}
+
+.valid-until span {display:block; font-size:.76rem; font-weight:400}
+.quota-note {margin:0 0 16px}
+.access-shell button:disabled {cursor:wait; opacity:.75}
+
+@media (max-width:1050px) {
+  .access-hero {padding:44px 28px}
+}
+@media (max-width:850px) {
+  .access-grid {grid-template-columns:minmax(0,1fr)}
+  .access-panel,.receipt,.denied {padding:22px}
+}
+@media (max-width:760px) {
+  .access-wrap {padding-inline:16px}
+  .access-hero {padding:32px 18px 36px}
+  .access-shell {padding-top:20px}
+  .stats {grid-template-columns:1fr}
+  .stats>div+div {border-left:0; border-top:1px solid var(--border)}
+  .access-panel,.receipt,.denied {padding:20px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .access-shell .tool-action,.access-shell .copy {transition:none}
+}

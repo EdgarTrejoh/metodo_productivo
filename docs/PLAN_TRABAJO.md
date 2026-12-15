@@ -29,9 +29,10 @@
 | HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
 | HV-08.01 · TI-01 · Catálogo de Tienda V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0801) |
 | HV-08.02 · TI-02 · Ficha del producto V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0802) |
-| HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). UAT-03 sigue abierta |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03, TI-03, TI-05 y TI-06 | 15 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02 y HV-08.04 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). [Transición local acreditada posteriormente por el promotor](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03) |
+| HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03, TI-03 y TI-06 | 14 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02, HV-08.04 y HV-08.05 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -550,3 +551,59 @@ La tabla enlaza capturas completas de Chrome en escritorio y móvil y el resulta
 - Se verificaron teclado, foco, puntero, regiones de aviso, copia con portapapeles simulado y [selección manual](../qa_artifacts/hv08-04-manual.png). Se compararon las nueve pantallas anteriores en tres tamaños. Se observaron variaciones de rasterizado sin cambios en sus archivos ni carga de estilos o scripts de TI-04.
 - Pasaron 12 pruebas de Django en SQLite en memoria y 12 de JavaScript. En la prueba de confirmación que requiere PostgreSQL se actualizó únicamente la comprobación de presentación terminal, ya que copiar la referencia requiere el script. Ese caso de integración no se ejecutó en este corte. Se verificó la ausencia de consultas automáticas en estado terminal de forma aislada.
 - Las 75 capturas no acreditan una transacción real. No se iniciaron compras ni se cambiaron pedidos operativos. UAT-03 permanece abierta para la acreditación operativa integral. UAT-05 sigue abierta para las 15 pantallas restantes y los elementos complementarios. TI-03, TI-05 y TI-06 requieren instrucciones expresas del promotor.
+
+### Referencia visual de HV-08.05
+
+El 15 de diciembre de 2026 el promotor aprobó el diseño Acceso y descarga V03-E (TI-05) y sus precisiones técnicas. Prototipo `MP_StoreAccess_V03-E.html`, SHA-256 `fdb3b6b688b92b3c7eea503ab399a86da28b4cc87af891bed805a0a32b2b7036`. Base `480c5262d0a01e491ecf6ceea8e488ff284911af` en main.
+
+### Evidencia de HV-08.05
+
+El 15 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Acceso y descarga V03-E (HV-08.05 · TI-05). Tras la corrección del POST con CSRF, comprobó el acceso vigente con tres descargas restantes, descargó el archivo Excel, lo abrió y confirmó que quedaban dos descargas. Esta validación del promotor complementa los ensayos aislados que se detallan a continuación. Se conservaron las 42 capturas sin repetir pruebas ni consumir descargas durante el cierre.
+
+El promotor ha aceptado 11 de las 25 pantallas. UAT-05 sigue abierta para las 14 restantes y los elementos complementarios. TI-03 y TI-06 esperan autorización expresa.
+
+Chrome, respuestas Django aisladas, identificadores y datos ficticios. Se comparó el contenido principal de los 14 escenarios en 1365 × 900, 390 × 844, 369 × 545 y anchos de 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto. Coincidieron las 126 comparaciones sin desbordamiento horizontal. La referencia se preparó sin simuladores, con Inter local, la altura de cabecera compartida y los mismos textos y datos dinámicos. La página usa el logotipo oficial, la zona horaria de Django, la etiqueta de cuota con dos puntos y el texto vigente de cuota agotada. Cada rechazo muestra el panel genérico con el mensaje escapado del servidor.
+
+| Escenario | 1365 × 900 | 390 × 844 | 369 × 545 |
+|---|---|---|---|
+| 5 restantes | [Ver](../qa_artifacts/hv08-05-access-q5-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-q5-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-q5-369x545-full.png) |
+| 3 restantes | [Ver](../qa_artifacts/hv08-05-access-q3-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-q3-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-q3-369x545-full.png) |
+| 2 restantes | [Ver](../qa_artifacts/hv08-05-access-q2-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-q2-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-q2-369x545-full.png) |
+| Última descarga | [Ver](../qa_artifacts/hv08-05-access-q1-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-q1-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-q1-369x545-full.png) |
+| Agotadas, sin formulario | [Ver](../qa_artifacts/hv08-05-access-q0-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-q0-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-q0-369x545-full.png) |
+| Enlace inválido | [Ver](../qa_artifacts/hv08-05-access-invalid-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-invalid-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-invalid-369x545-full.png) |
+| Enlace inválido o reemplazado | [Ver](../qa_artifacts/hv08-05-access-replaced-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-replaced-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-replaced-369x545-full.png) |
+| Vigencia vencida | [Ver](../qa_artifacts/hv08-05-access-expired-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-expired-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-expired-369x545-full.png) |
+| Acceso no disponible | [Ver](../qa_artifacts/hv08-05-access-unavailable-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-unavailable-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-unavailable-369x545-full.png) |
+| Archivo en revisión | [Ver](../qa_artifacts/hv08-05-access-review-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-review-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-review-369x545-full.png) |
+| Límite al autorizar | [Ver](../qa_artifacts/hv08-05-access-limit-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-limit-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-limit-369x545-full.png) |
+| Sin confirmación vigente | [Ver](../qa_artifacts/hv08-05-access-unconfirmed-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-unconfirmed-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-unconfirmed-369x545-full.png) |
+| Versión no disponible | [Ver](../qa_artifacts/hv08-05-access-version-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-version-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-version-369x545-full.png) |
+| Pérdida de vigencia al autorizar | [Ver](../qa_artifacts/hv08-05-access-stale-1365x900-full.png) | [Ver](../qa_artifacts/hv08-05-access-stale-390x844-full.png) | [Ver](../qa_artifacts/hv08-05-access-stale-369x545-full.png) |
+
+- Pasaron cuatro pruebas Django en memoria, incluidas la consulta sin consumo existente y la transferencia simulada. Se conservaron POST, CSRF, identificador, token y respuestas HTTP. Pasaron tres pruebas JavaScript. Chrome comprobó el POST interceptado con y sin JavaScript, el bloqueo de cuatro segundos sin reintentos ni descuento local, la selección manual, la referencia extensa, el foco por teclado, el cambio al pasar el puntero y el movimiento reducido. La copia usa únicamente la referencia comercial.
+- Antes de corregir el POST, las respuestas de las vistas de acceso y descarga (HTML 200, denegaciones 403, método 405 y transferencia 200) devolvieron `Referrer-Policy: no-referrer` y `Cache-Control: private, no-store`. El HTML incluye `noindex,nofollow`. El 403 por CSRF ausente se genera antes de las vistas, conserva `same-origin` y carece de `Cache-Control`. Su cobertura requeriría intervenir fuera del alcance autorizado.
+- La pantalla utiliza recursos locales sin analítica ni parámetros privados adicionales. El token permanece en la ruta contractual. Los registros de infraestructura que incluyan rutas completas podrían conservarlo. No se añadieron registros ni se modificaron políticas globales. Las capturas solo muestran datos sintéticos.
+- Las diez pantallas aceptadas conservaron sus plantillas y recursos. Se comparó el mismo HTML aislado con recursos locales y con los extraídos en memoria del commit base. Coincidieron las 30 capturas comparadas en las tres resoluciones de escritorio y móvil de la tabla.
+- No se ejercitó el motor completo de entrega ni se consumieron descargas operativas. UAT-05 sigue abierta. La actualización de UAT-03 figura más abajo. TI-03 y TI-06 permanecen pendientes.
+
+### Corrección del POST de descarga de TI-05
+
+En Chrome, la página con `Referrer-Policy: no-referrer` hizo que el POST nativo enviara `Origin: null`. Django lo rechazó con HTTP 403 antes de ejecutar la vista, aun con el campo y la cookie CSRF válidos. La comprobación anterior interceptaba el POST sin pasarlo por el middleware y la prueba Django omitía el origen. La corrección aplica `same-origin` al HTML de acceso y denegación. La transferencia y la respuesta 405 conservan `no-referrer`. Se mantienen `private, no-store` en las vistas y `noindex,nofollow` en el HTML.
+
+Se usaron pestañas normales de Chrome en el origen local. Playwright pasó al cliente Django con CSRF obligatorio el cuerpo del formulario, la cookie y los encabezados de origen generados por Chrome. El acceso, los registros y el almacenamiento se simularon en memoria. Se ejecutaron las funciones reales `begin_download()` y `stream_private_version()` sin transferencia operativa.
+
+| Política del HTML | JavaScript | Origin del POST | HTTP | Inicio de descarga | Bytes recibidos en Chrome |
+|---|---|---|---|---|---|
+| no-referrer | Con y sin | null | 403 | Ninguno | 0 de archivo |
+| same-origin | Con y sin | http://127.0.0.1:8777 | 200 | Uno por envío | 23 por envío, contenido verificado |
+
+Pasaron las cuatro pruebas de `store/test_access_view.py`. El origen local con CSRF válido permite el POST. La ausencia de CSRF, su valor inválido y los orígenes `null` y externo no autorizado con CSRF válido produjeron 403 antes de resolver el acceso. No se modificaron los orígenes confiables ni el motor de entrega.
+
+La política permite enviar la URL completa como referencia al mismo origen. Los registros internos que recojan esa cabecera podrían incluir la ruta privada. Se omitió la referencia en las peticiones de recursos estáticos del ensayo y no se guardaron tokens en las evidencias. No se alteraron las políticas globales ni los registros. Se mantienen las 42 capturas anteriores.
+
+### Evidencia operativa de UAT-03 y decisión sobre TI-03
+
+El promotor acreditó la transición automática de pendiente a confirmada sin recarga manual de la compra TEST `MP-7S91Y-6MDFS-8YQVW-VJDCV-A2CJS1` mediante reactivación controlada de Finance y confirmó la recepción del correo en Mailpit. También aceptó la reactivación de Finance tras el código de salida 255 y la recuperación de `MP-6CSBY-ZEKEV-871SV-KDMRQ-3ABHCW` con conservación de la fecha original de pago y generación del correo de entrega. No se repitieron estas operaciones. Queda acreditado el pendiente de transición automática local de UAT-03. La evidencia comunicada no incluye una medición independiente del cese del sondeo.
+
+El promotor decidió reutilizar Contingencias de compra V03-E (TI-03) para las contingencias observadas. Se mantienen las seis pantallas de tienda. En la futura integración se verificará que las acciones ofrecidas correspondan a la elegibilidad determinada por el backend. TI-03 no se ha iniciado.

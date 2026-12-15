@@ -1,6 +1,7 @@
 import os
 import uuid
 from decimal import Decimal
+from functools import wraps
 
 from django import forms
 from django.conf import settings
@@ -317,6 +318,20 @@ def webhook(request):
     return receive_webhook_http(request, WebhookEndpointConfig(account, 'test', secret))
 
 
+def _private_delivery(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        # Chrome sends Origin: null on form POSTs from a no-referrer document.
+        html = response.get('Content-Type', '').startswith('text/html')
+        response['Referrer-Policy'] = 'same-origin' if html and response.status_code != 405 else 'no-referrer'
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+    return wrapped
+
+
+@_private_delivery
 def access(request, access_id, token):
     try:
         access_record = resolve_access(access_id, token)
@@ -329,6 +344,7 @@ def access(request, access_id, token):
             access_record.entitlement.order.public_id)})
 
 
+@_private_delivery
 def download(request, access_id, token):
     if request.method != 'POST':
         return HttpResponse(status=405)
@@ -342,7 +358,6 @@ def download(request, access_id, token):
         content_type='application/octet-stream')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['Content-Length'] = str(version.size_bytes)
-    response['Cache-Control'] = 'private, no-store'
     return response
 
 

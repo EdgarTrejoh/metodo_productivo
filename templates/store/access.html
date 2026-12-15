@@ -1,12 +1,88 @@
 {% extends 'base.html' %}
+{% load static tz %}
 {% block title %}Acceso digital | Método Productivo{% endblock %}
-{% block content %}<section class="interior-main"><h1>Acceso a tu producto digital</h1>
-{% if error %}<p role="alert">{{ error }}</p><p>La recuperación conserva la vigencia y la cuota originales.</p><a href="{% url 'store_recover' %}">Recuperar una compra</a>
-{% else %}<p><strong>Producto:</strong> {{ access_record.entitlement.order.product_name_snapshot }}</p>
-<p><strong>Versión adquirida:</strong> {{ access_record.entitlement.order.product_version_snapshot }}</p>
-<p><strong>Referencia comercial:</strong> {{ commercial_reference }}</p>
-<p><strong>Vigencia:</strong> hasta {{ access_record.entitlement.expires_at|date:'d/m/Y H:i' }}</p>
-<p><strong>Descargas restantes:</strong> {{ remaining }}</p>
-{% if remaining %}<form method="post" action="{% url 'store_download' access_record.public_id token %}">{% csrf_token %}<button class="button" type="submit">Descargar archivo adquirido</button></form>{% endif %}
-{% if not remaining %}<p>La cuota de descargas de esta compra se agotó. Otro enlace no restablece la cuota ni amplía la vigencia.</p>{% endif %}
-<p><a href="{% url 'store_recover' %}">Recuperar acceso</a></p>{% endif %}</section>{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store_access.css' %}">{% endblock %}
+{% block main_class %}interior-main access-main{% endblock %}
+{% block content %}
+<div class="access-wrap">
+  {% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current='Acceso digital' %}
+</div>
+<section class="access-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Tienda · Entrega digital</p>
+  <h1 id="page-title">Descarga tu producto digital</h1>
+  <p class="interior-lead">Revisa las condiciones de tu acceso y descarga el archivo que adquiriste.</p>
+</section>
+
+<div class="access-wrap access-shell">
+  {% if error %}
+    <section class="denied" aria-labelledby="denied-title">
+      <p class="state-label">Acceso no disponible</p>
+      <h2 id="denied-title">No fue posible acceder al archivo</h2>
+      <p class="notice" role="alert">{{ error }}</p>
+      <p class="guide">La recuperación conserva la vigencia y la cuota originales. Si el problema continúa, contacta con soporte.</p>
+      <div class="actions">
+        <a class="tool-action tool-action-primary" href="{% url 'store_recover' %}">Recuperar una compra</a>
+        <a class="tool-action tool-action-secondary" href="{% url 'contact' %}">Escribir a soporte</a>
+        <a class="text-link" href="{% url 'store' %}">← Volver a la tienda</a>
+      </div>
+    </section>
+  {% else %}
+    {% with entitlement=access_record.entitlement order=access_record.entitlement.order %}
+    {% get_current_timezone as current_tz %}
+    <div class="access-grid">
+      <section class="access-panel" data-state="{% if not remaining %}exhausted{% elif remaining == 1 %}partial{% else %}active{% endif %}" aria-labelledby="access-title">
+        <p class="state-label">{% if not remaining %}Descargas agotadas{% elif remaining == 1 %}Te queda una descarga{% else %}Acceso vigente{% endif %}</p>
+        <h2 id="access-title">{{ order.product_name_snapshot }}</h2>
+        <p class="version">Versión {{ order.product_version_snapshot }}</p>
+        {% if remaining %}
+          <p class="state-message">Tu acceso está vigente. La disponibilidad del archivo se verifica al solicitar la descarga.</p>
+        {% else %}
+          <p class="state-message">La cuota de descargas de esta compra se agotó. Otro enlace no restablece las descargas ni amplía la vigencia.</p>
+        {% endif %}
+        <dl class="stats">
+          <div><dt>Descargas restantes:</dt><dd class="quota">{{ remaining }}</dd></div>
+          <div><dt>Vigente hasta</dt><dd class="valid-until">{{ entitlement.expires_at|date:'d/m/Y H:i' }} <span>{{ current_tz }}</span></dd></div>
+        </dl>
+        <p class="access-note quota-note">Descargas restantes según la última consulta al servidor.</p>
+        {% if remaining == 1 %}
+          <p class="notice">Te queda una descarga según la última consulta. Su autorización depende del servidor. Guarda el archivo en un lugar seguro cuando lo recibas.</p>
+        {% endif %}
+        {% if remaining %}
+          <form id="download-form" method="post" action="{% url 'store_download' access_record.public_id token %}">
+            {% csrf_token %}
+            <button class="tool-action tool-action-primary" type="submit">Descargar archivo <span aria-hidden="true">↓</span></button>
+          </form>
+          <p class="access-note">Abrir esta página no consume descargas. La disponibilidad se verifica al solicitar el archivo.</p>
+          <p class="access-status" id="download-status" role="status"></p>
+        {% else %}
+          <div class="actions">
+            <a class="tool-action tool-action-primary" href="{% url 'contact' %}">Escribir a soporte</a>
+            <a class="text-link" href="{% url 'store' %}">← Volver a la tienda</a>
+          </div>
+        {% endif %}
+        <p class="lost">¿Necesitas otro enlace? <a href="{% url 'store_recover' %}">Recupera el acceso a tu compra</a>. La recuperación no amplía la vigencia ni restablece las descargas.</p>
+      </section>
+      <aside class="receipt" aria-labelledby="summary-title">
+        <h2 id="summary-title">Datos de tu compra</h2>
+        <dl>
+          <div><dt>Producto</dt><dd>{{ order.product_name_snapshot }}</dd></div>
+          <div><dt>Versión adquirida</dt><dd>{{ order.product_version_snapshot }}</dd></div>
+          <div>
+            <dt>Referencia de la compra</dt>
+            <dd class="ref-row">
+              <span class="ref" id="reference">{{ commercial_reference }}</span>
+              <button class="copy" type="button" id="copy" aria-label="Copiar la referencia de la compra" hidden>Copiar</button>
+              <span class="copy-status" id="copy-status" role="status"></span>
+            </dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+    {% endwith %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_scripts %}
+  {% if access_record %}<script src="{% static 'store_access.js' %}" defer></script>{% endif %}
+{% endblock %}
