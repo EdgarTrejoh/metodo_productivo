@@ -31,8 +31,9 @@
 | HV-08.02 · TI-02 · Ficha del producto V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0802) |
 | HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). [Transición local acreditada posteriormente por el promotor](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03) |
 | HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03, TI-03 y TI-06 | 14 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02, HV-08.04 y HV-08.05 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-03 | 13 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02, HV-08.04, HV-08.05 y HV-08.06 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -560,7 +561,7 @@ El 15 de diciembre de 2026 el promotor aprobó el diseño Acceso y descarga V03-
 
 El 15 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Acceso y descarga V03-E (HV-08.05 · TI-05). Tras la corrección del POST con CSRF, comprobó el acceso vigente con tres descargas restantes, descargó el archivo Excel, lo abrió y confirmó que quedaban dos descargas. Esta validación del promotor complementa los ensayos aislados que se detallan a continuación. Se conservaron las 42 capturas sin repetir pruebas ni consumir descargas durante el cierre.
 
-El promotor ha aceptado 11 de las 25 pantallas. UAT-05 sigue abierta para las 14 restantes y los elementos complementarios. TI-03 y TI-06 esperan autorización expresa.
+Al cierre de HV-08.05, el promotor había aceptado 11 de las 25 pantallas.
 
 Chrome, respuestas Django aisladas, identificadores y datos ficticios. Se comparó el contenido principal de los 14 escenarios en 1365 × 900, 390 × 844, 369 × 545 y anchos de 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto. Coincidieron las 126 comparaciones sin desbordamiento horizontal. La referencia se preparó sin simuladores, con Inter local, la altura de cabecera compartida y los mismos textos y datos dinámicos. La página usa el logotipo oficial, la zona horaria de Django, la etiqueta de cuota con dos puntos y el texto vigente de cuota agotada. Cada rechazo muestra el panel genérico con el mensaje escapado del servidor.
 
@@ -607,3 +608,35 @@ La política permite enviar la URL completa como referencia al mismo origen. Los
 El promotor acreditó la transición automática de pendiente a confirmada sin recarga manual de la compra TEST `MP-7S91Y-6MDFS-8YQVW-VJDCV-A2CJS1` mediante reactivación controlada de Finance y confirmó la recepción del correo en Mailpit. También aceptó la reactivación de Finance tras el código de salida 255 y la recuperación de `MP-6CSBY-ZEKEV-871SV-KDMRQ-3ABHCW` con conservación de la fecha original de pago y generación del correo de entrega. No se repitieron estas operaciones. Queda acreditado el pendiente de transición automática local de UAT-03. La evidencia comunicada no incluye una medición independiente del cese del sondeo.
 
 El promotor decidió reutilizar Contingencias de compra V03-E (TI-03) para las contingencias observadas. Se mantienen las seis pantallas de tienda. En la futura integración se verificará que las acciones ofrecidas correspondan a la elegibilidad determinada por el backend. TI-03 no se ha iniciado.
+
+### Referencia visual de HV-08.06
+
+El promotor aprobó el diseño Recuperación de compras V03-E (TI-06) y las precisiones técnicas para su integración. Prototipo `MP_StoreRecover_V03-E.html`, SHA-256 `203ab38a0130cf587c33b32a31664aa55f4549b80aa66451cf295e6c7e177484`. Base `cc9af19cbd4e48f27d15ecc2815b5010557b8cda` en main.
+
+### Evidencia de HV-08.06
+
+El 15 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Recuperación de compras V03-E (HV-08.06 · TI-06). Aceptó el formulario y la confirmación, las 18 comparaciones visuales coincidentes, las siete pruebas Django aprobadas, la uniformidad de las seis respuestas públicas y el funcionamiento con CSRF activo sin JavaScript adicional. También aceptó la conservación de las once pantallas anteriores, sus evidencias funcionales sobre recuperación, acceso, vigencia y cuota de descarga, y las limitaciones de las pruebas aisladas. Se conservaron las seis capturas sin repetir pruebas locales durante el cierre.
+
+| Estado | 1365 × 900 | 390 × 844 | 369 × 545 |
+|---|---|---|---|
+| Formulario | [Ver](../qa_artifacts/hv08-06-recover-form-1365x900-full.png) | [Ver](../qa_artifacts/hv08-06-recover-form-390x844-full.png) | [Ver](../qa_artifacts/hv08-06-recover-form-369x545-full.png) |
+| Solicitud recibida | [Ver](../qa_artifacts/hv08-06-recover-sent-1365x900-full.png) | [Ver](../qa_artifacts/hv08-06-recover-sent-390x844-full.png) | [Ver](../qa_artifacts/hv08-06-recover-sent-369x545-full.png) |
+
+El GET local de `/tienda/recuperar/` devolvió HTTP 200, `Referrer-Policy: same-origin` y `noindex,nofollow`. Se conserva la frase condicional del servidor «Si hay compras elegibles asociadas al correo indicado, prepararemos sus accesos para envío». Solo `sent` muestra la confirmación. El navegador valida el correo requerido de hasta 254 caracteres y CSS muestra la orientación. No se añadieron JavaScript, temporizadores ni reglas de validación.
+
+Coincidieron las 18 comparaciones del contenido principal en Chrome, sin desbordamiento horizontal. Se usaron las tres resoluciones de la tabla y 760, 761, 850, 851, 1050 y 1051 px de ancho a 900 px de alto. Se retiraron los simuladores de la referencia y se igualaron la altura de la cabecera, Inter local y el mensaje condicional vigente. Se comprobaron los recursos locales, el teclado, el foco visible, el cambio al pasar el puntero, el movimiento reducido y las rutas de tienda y contacto. Para las once pantallas aceptadas se usó el mismo HTML aislado con recursos locales y con recursos del commit base. Coincidieron las 33 comparaciones en las tres resoluciones de la tabla.
+
+En pestañas normales de Chrome con y sin JavaScript, la validación nativa bloqueó el campo vacío y el formato inválido. Playwright pasó el POST nativo, su cookie, cuerpo y encabezados al cliente Django aislado con CSRF obligatorio y servicio de recuperación simulado. El origen fue `http://127.0.0.1:8777`. En ambos casos se obtuvo GET 200, POST 200 y GET 200 al elegir «Usar otro correo», con formulario limpio y sin correo en la URL ni en la confirmación. Pasaron las siete pruebas de `store/test_recovery_view.py`, incluidos los rechazos 403 por CSRF ausente o inválido y origen nulo o no autorizado.
+
+En una comprobación adicional se ejecutaron `recover()`, `recover_email()` cuando correspondía y la evaluación de cuota con registros y almacenamiento simulados en memoria. Los seis POST con CSRF válido devolvieron HTTP 200 y un HTML idéntico byte a byte, SHA-256 `698028b76bf75f7624be3e93b7e1199215e71aae88a0dd0a838750e7f56d3250`.
+
+| Escenario sintético | Elementos de lote simulados | Respuesta pública |
+|---|---:|---|
+| Una compra elegible | 1 | Solicitud recibida |
+| Correo inválido enviado directamente a Django | 0 | Solicitud recibida |
+| Sin compras | 0 | Solicitud recibida |
+| Cuota agotada | 0 | Solicitud recibida |
+| Solicitud limitada | 0 | Solicitud recibida |
+| Dos compras elegibles | 2 | Solicitud recibida |
+
+Estas comprobaciones acreditan la presentación pública. No se procesaron notificaciones reales, se reemplazaron enlaces operativos ni se probó la entrega integral. Se mantienen las decisiones de UAT-03 y TI-03. El promotor ha aceptado 12 de 25 pantallas. UAT-05 sigue abierta para las 13 restantes y los elementos complementarios. HV-08.03 · TI-03 sigue pendiente de autorización expresa.

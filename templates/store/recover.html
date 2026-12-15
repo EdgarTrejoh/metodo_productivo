@@ -1,6 +1,78 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Recuperar acceso | Método Productivo{% endblock %}
-{% block content %}<section class="interior-main"><h1>Recuperar acceso</h1>
-{% if sent %}<p>Si hay compras elegibles asociadas al correo indicado, prepararemos sus accesos para envío. Consulta el buzón de desarrollo más adelante. La recuperación no restablece cuotas ni amplía vigencias.</p>
-{% else %}<p>Indica el correo usado al comprar.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button class="button" type="submit">Solicitar enlace</button></form>{% endif %}
-</section>{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store_recover.css' %}">{% endblock %}
+{% block main_class %}interior-main recover-main{% endblock %}
+{% block content %}
+<div class="recover-wrap">
+  {% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current='Recuperar acceso' %}
+</div>
+<section class="recover-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Tienda · Entrega digital</p>
+  <h1 id="page-title">Recupera el acceso <span>a tus compras.</span></h1>
+  <p class="interior-lead">Si necesitas otro enlace, utiliza el correo que escribiste al pagar.</p>
+</section>
+
+<div class="recover-wrap recover-shell">
+  <div class="recover-grid">
+    {% if sent %}
+      <section class="recover-card" aria-labelledby="sent-title">
+        <h2 id="sent-title">Solicitud recibida</h2>
+        <div class="confirmation" role="status">
+          <strong>Revisa tu correo</strong>
+          <p>Si hay compras elegibles asociadas al correo indicado, prepararemos sus accesos para envío.</p>
+          <p class="test-note">Entorno TEST: consulta el buzón de desarrollo más adelante.</p>
+        </div>
+        <p>La recuperación no restablece descargas ni amplía la vigencia.</p>
+        <div class="sent-actions">
+          <a class="tool-action tool-action-secondary" href="{% url 'store_recover' %}">Usar otro correo</a>
+          <a class="text-link" href="{% url 'store' %}">← Volver a la tienda</a>
+        </div>
+      </section>
+      <aside class="guide-card" aria-labelledby="guide-after-title">
+        <h2 id="guide-after-title">Si no llega el correo</h2>
+        <ul>
+          <li>Consulta el buzón de desarrollo más adelante.</li>
+          <li>Confirma que usaste el mismo correo que escribiste al pagar. Si te equivocaste, usa otro correo.</li>
+          <li>Si el problema continúa, escríbenos a soporte.</li>
+        </ul>
+        <div class="recover-links">
+          <a href="{% url 'contact' %}">Escribir a soporte</a>
+        </div>
+      </aside>
+    {% else %}
+      <section class="recover-card" aria-labelledby="form-title">
+        <h2 id="form-title">Solicita un enlace de acceso</h2>
+        <p>Indica el correo que usaste al comprar.</p>
+        <form method="post" action="{% url 'store_recover' %}">
+          {% csrf_token %}
+          <div class="field">
+            <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+            <input id="{{ form.email.id_for_label }}" name="{{ form.email.html_name }}" type="email"
+                   maxlength="{{ form.email.field.max_length }}" required autocomplete="email" inputmode="email"
+                   autocapitalize="none" spellcheck="false" placeholder="nombre@example.com" aria-describedby="email-hint">
+            <p class="hint" id="email-hint">Es el correo que escribiste al pagar.</p>
+            <p class="field-error empty" role="alert">Escribe el correo con el que compraste.</p>
+            <p class="field-error invalid" role="alert">Escribe un correo válido, por ejemplo nombre@example.com.</p>
+          </div>
+          <button class="tool-action tool-action-primary" type="submit">Solicitar enlace <span aria-hidden="true">→</span></button>
+        </form>
+      </section>
+      <aside class="guide-card" aria-labelledby="guide-title">
+        <h2 id="guide-title">Antes de solicitar el enlace</h2>
+        <ul>
+          <li>Utiliza el correo que escribiste al pagar.</li>
+          <li>La recuperación aplica a compras elegibles.</li>
+          <li>Se conservan la vigencia y las descargas restantes originales.</li>
+          <li>Si tu acceso ya venció o se agotaron las descargas, recuperar el enlace no restablece esas condiciones. Si necesitas orientación, escríbenos.</li>
+        </ul>
+        <div class="recover-links">
+          <a href="{% url 'store' %}">← Volver a la tienda</a>
+          <a href="{% url 'contact' %}">Contacto</a>
+        </div>
+      </aside>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

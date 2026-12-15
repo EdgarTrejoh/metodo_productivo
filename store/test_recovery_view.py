@@ -62,3 +62,64 @@ class RecoveryViewTests(SimpleTestCase):
         self.assertEqual(known.content, unknown.content)
         existing.assert_called_once()
         missing.assert_called_once()
+
+    @patch('store.views.recover_email')
+    def test_public_confirmation_and_fresh_get(self, recover):
+        page = self.client.get(self.url)
+        self.assertEqual(page['Referrer-Policy'], 'same-origin')
+        self.assertContains(page, 'content="noindex,nofollow"')
+        self.assertContains(page, f'method="post" action="{self.url}"')
+        self.assertContains(page, 'type="email"')
+        self.assertContains(page, 'maxlength="254"')
+        self.assertContains(page, 'required')
+        self.assertNotContains(page, 'Solicitud recibida')
+        token = page.context['csrf_token']
+        public = None
+        for case, email, result in (
+            ('eligible', 'una@example.invalid', True),
+            ('invalid', 'sin-arroba', None),
+            ('unknown', 'ausente@example.invalid', False),
+            ('ineligible', 'agotada@example.invalid', False),
+            ('limited', 'limite@example.invalid', False),
+            ('multiple', 'varias@example.invalid', True),
+        ):
+            with self.subTest(case=case):
+                recover.reset_mock()
+                recover.return_value = result
+                response = self.client.post(self.url, {'email': email, 'csrfmiddlewaretoken': token},
+                                            HTTP_ORIGIN='http://testserver')
+                if result is None:
+                    recover.assert_not_called()
+                else:
+                    recover.assert_called_once_with(email, '127.0.0.1')
+                self.assertTrue(response.context['sent'])
+                self.assertEqual(response['Referrer-Policy'], 'same-origin')
+                for value in ('Solicitud recibida', 'Si hay compras elegibles asociadas al correo indicado',
+                              'Entorno TEST', 'no restablece descargas ni amplía la vigencia',
+                              'content="noindex,nofollow"', reverse('contact'), reverse('store'),
+                              f'href="{self.url}">Usar otro correo</a>'):
+                    self.assertContains(response, value)
+                self.assertNotContains(response, email)
+                self.assertNotContains(response, '<form')
+                if public is None:
+                    public = response.content
+                self.assertEqual(response.content, public)
+
+        recover.reset_mock()
+        fresh = self.client.get(self.url)
+        self.assertFalse(fresh.context['sent'])
+        self.assertFalse(fresh.context['form'].is_bound)
+        self.assertNotContains(fresh, 'Solicitud recibida')
+        recover.assert_not_called()
+
+    @patch('store.views.recover_email')
+    def test_bad_token_or_untrusted_origin_does_not_recover(self, recover):
+        token = self.csrf_token()
+        for origin, csrf in (('http://testserver', 'invalid'), ('null', token),
+                             ('https://untrusted.invalid', token)):
+            with self.subTest(origin=origin):
+                response = self.client.post(self.url, {'email': 'prueba@example.invalid',
+                                                       'csrfmiddlewaretoken': csrf},
+                                            HTTP_ORIGIN=origin)
+                self.assertEqual(response.status_code, 403)
+                recover.assert_not_called()

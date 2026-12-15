@@ -1,0 +1,82 @@
+/* HV-08.06 · Recuperación de compras V03-E */
+.site-main.recover-main {
+  --field: #6f8896;
+  --err: #a52828;
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+.site-nav a[aria-current="location"] {text-decoration:none; box-shadow:inset 0 -3px 0 var(--green)}
+.recover-wrap {max-width:1240px; margin:0 auto; padding:0 28px}
+.recover-main .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.recover-main :is(h1,h2) {font-family:inherit; font-weight:700; line-height:1.12}
+:where(.recover-main) p {margin:0}
+
+.recover-main .breadcrumb ol {flex-wrap:wrap;overflow-wrap:anywhere}
+.recover-main .breadcrumb li {min-width:0; align-items:normal}
+.recover-hero {overflow-wrap:anywhere; background:var(--navy); color:#fff; padding:56px max(28px,calc((100% - 1184px)/2)) 60px}
+.recover-hero .eyebrow {color:#9cebdd; font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+.recover-hero h1 {color:#fff; max-width:900px; font-size:clamp(2.2rem,3.8vw,3.3rem); font-weight:700; letter-spacing:-.04em; line-height:1.1; margin:12px 0 16px; overflow-wrap:anywhere}
+.recover-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+
+.recover-shell .tool-action {
+  min-height:46px;
+  cursor:pointer;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+  transition:background .16s;
+}
+.recover-shell .tool-action-primary {background:var(--green); color:#052b25; border:1px solid transparent}
+.recover-shell .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+
+
+.recover-hero h1 span {display:block; color:var(--mint)}
+.sent-actions .text-link {text-decoration:underline; font-weight:700; font-size:.92rem}
+.recover-card .test-note {font-size:.8rem; margin-top:8px}
+
+/* Recuperación */
+.recover-shell {max-width:1060px; padding-top:30px}
+.recover-grid {display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:24px; align-items:start}
+.recover-card,.guide-card {background:#fff; border:1px solid var(--border); border-radius:5px; padding:28px; min-width:0; overflow-wrap:anywhere}
+.recover-card {border-top:3px solid var(--green)}
+.recover-card h2,.guide-card h2 {font-size:1.45rem; font-weight:700; letter-spacing:-.02em; margin:0 0 14px}
+.recover-card p,.guide-card p {color:#43566a}
+.field {margin:24px 0 20px}
+.field label {display:block; font-weight:700; color:var(--navy); margin-bottom:7px}
+.recover-card .field input {max-width:none; width:100%; min-height:48px; padding:12px; border:1px solid var(--field); border-radius:5px; font:inherit; color:var(--ink); background:#fff}
+.recover-card .field input:user-invalid {border-color:var(--err); border-width:2px}
+.hint {font-size:.86rem; margin-top:7px}
+.field-error {display:none; gap:8px; align-items:flex-start; margin-top:8px; font-size:.88rem; font-weight:600; color:var(--err)!important}
+.field-error:before {content:"!"; flex-shrink:0; width:18px; height:18px; border-radius:50%; background:var(--err); color:#fff; font-size:.75rem; font-weight:800; display:inline-flex; align-items:center; justify-content:center; margin-top:2px}
+.recover-card .tool-action {width:100%}
+.confirmation {background:#e6f8f3; border-left:3px solid var(--green); padding:14px 16px; margin:0 0 18px}
+.confirmation strong {color:#075d4a; display:block; margin-bottom:4px}
+.sent-actions {display:flex; flex-direction:column; gap:12px; margin-top:20px}
+.guide-card ul {padding-left:20px; margin:14px 0 0; color:#43566a}
+.guide-card li+li {margin-top:12px}
+.recover-links {display:flex; gap:16px; flex-wrap:wrap; margin-top:24px}
+.recover-links a {font-weight:700; font-size:.9rem}
+
+.recover-card .field input:user-invalid:placeholder-shown ~ .empty,
+.recover-card .field input:user-invalid:not(:placeholder-shown) ~ .invalid {display:flex}
+
+@media (max-width:1050px) {
+  .recover-hero {padding:44px 28px}
+}
+@media (max-width:850px) {
+  .recover-grid {grid-template-columns:minmax(0,1fr)}
+  .recover-card,.guide-card {padding:22px}
+}
+@media (max-width:760px) {
+  .recover-wrap {padding-inline:16px}
+  .recover-hero {padding:32px 18px 36px}
+  .recover-shell {padding-top:20px}
+  .recover-card,.guide-card {padding:20px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .recover-shell .tool-action {transition:none}
+}
