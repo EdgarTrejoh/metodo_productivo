@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. [HV-01 a HV-06 aceptadas](#matriz-de-homologación-visual) el 14-dic-2026. UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -26,8 +26,9 @@
 | HV-04 · PU-05 · Recursos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-04) |
 | HV-05 · PU-06 · Contenidos V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-05) |
 | HV-06 · PU-09 · Contacto V03-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-06) |
-| PU-04, PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 19 pantallas fuera de los cierres HV-01 a HV-06 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-06 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-01–TI-06 | 18 pantallas fuera de los cierres HV-01 a HV-07 | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -142,7 +143,28 @@ Se conservan las verificaciones de la integración sin repetir pruebas locales d
 - Se verificaron Inter y logotipo locales, navegación, privacidad, teclado, foco, enlaces de error, paso del puntero y movimiento reducido. Las 15 comparaciones de HV-01 a HV-05 coincidieron con las capturas aceptadas.
 - Pasaron 10 de 10 pruebas focalizadas con SQLite y correo en memoria, incluida la protección CSRF. No se crearon registros operativos ni se enviaron correos reales.
 
-La configuración de notificaciones internas (UAT-02) sigue fuera del alcance de HV-06. UAT-05 permanece abierta para las demás pantallas. HV-07 requiere instrucciones expresas del promotor.
+La configuración de notificaciones internas (UAT-02) sigue fuera del alcance de HV-06. UAT-05 permanece abierta para las demás pantallas.
+
+### Evidencia de HV-07
+
+El 15 de diciembre de 2026 el promotor aceptó definitivamente Punto de equilibrio V03-E (PU-04). Aceptó la presentación de los escenarios financieros y estados alternativos, la exclusión de «Usar un ejemplo» (PE-06) y el uso de `break_even.js` para [ocultar el resultado anterior al editar importes](../qa_artifacts/hv07-break-even-stale.png) (PE-03). Se conservaron las fórmulas y validaciones de Django, las reglas de negocio y los componentes compartidos.
+
+Referencia DV-D07 de la línea base v1.6. SHA-256 verificado de `MP_BreakEven_V03-E.html` durante la integración `8868dce50d4061a8aa7ae38ffc1492f77d558852247ae7ca184d5084ccae7c31`. Base `41b1e12a390114b851a63f2b74b07ae33e7e22e4`, entorno `mpint02integration`, ruta `/herramientas/punto-de-equilibrio/`.
+
+| Chrome | Formulario inicial | Resultado ordinario |
+|---|---|---|
+| 1365 × 900 | [Inicial](../qa_artifacts/hv07-break-even-start-1365x900-full.png) | [Resultado](../qa_artifacts/hv07-break-even-normal-1365x900-full.png) |
+| 390 × 844 | [Inicial](../qa_artifacts/hv07-break-even-start-390x844-full.png) | [Resultado](../qa_artifacts/hv07-break-even-normal-390x844-full.png) |
+| 369 × 545 | [Inicial](../qa_artifacts/hv07-break-even-start-369x545-full.png) | [Resultado](../qa_artifacts/hv07-break-even-normal-369x545-full.png) |
+
+Se conservan 42 capturas y los resultados de la integración sin repetir pruebas locales al cierre.
+
+- El formulario inicial coincidió en nueve tamaños y el resultado ordinario en siete al igualar datos y explicaciones, excluyendo los controles de laboratorio y el pie compartido. El promotor aceptó sin correcciones las diferencias de 309 píxeles a 850 px y dos a 1050 px.
+- El caso ordinario dio 300 unidades y $75,000.00 MXN. El [redondeo](../qa_artifacts/hv07-break-even-rounded-390x844-full.png) dio 301 y $75,250.00 MXN. Con [margen cero](../qa_artifacts/hv07-break-even-zero-390x844-full.png) o [negativo](../qa_artifacts/hv07-break-even-negative-390x844-full.png) las unidades y los ingresos indicaron «No aplica».
+- Los diez estados en nueve tamaños no presentaron desbordamiento horizontal. Incluyeron campos inválidos, cifras elevadas, costos fijos cero, costos fijos y margen simultáneamente cero y nueva operación. Se verificaron teclado, foco, puntero, movimiento reducido y recálculo. Coincidieron las 18 capturas de control de HV-01 a HV-06.
+- Pasaron 13 de 13 pruebas focalizadas, incluidas las verificaciones de interacción y analítica. Se comprobó además el rechazo sin CSRF. Se usaron respuestas Django con SQLite en memoria y recursos de localhost:8777. Se verificó la redirección local sin abrir una sesión operativa.
+
+Quedan implementados y aceptados los siete prototipos de v1.6. UAT-05 continúa abierta para las demás pantallas y elementos complementarios.
 
 Las secciones siguientes son el plan histórico acumulado; sus estados fechados no sustituyen este corte.
 
