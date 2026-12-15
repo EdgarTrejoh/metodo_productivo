@@ -67,7 +67,7 @@ class PublicResultTests(TestCase):
         response = self.client.get(self.url() + '&estado=cancelado')
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Verificando la operación')
-        self.assertContains(response, 'Consultar estado de nuevo')
+        self.assertContains(response, 'Consultar de nuevo')
         self.assertContains(response, reverse('store_recover'))
         self.assertContains(response, '/static/store_result.js')
         self.assertNotContains(response, 'No se ha confirmado el pago')
@@ -96,6 +96,46 @@ class PublicResultTests(TestCase):
         status = self.client.get(self.status_url()).json()
         self.assertEqual((status['state'], status['paid_at_display'],
                           status['entitlement_granted']), ('pending', '', False))
+
+    def test_result_presentation_tracks_server_flags_without_submitting(self):
+        for state, allowed in [('closed', False), ('closed', True),
+                               ('confirmed', False), ('confirmed', True)]:
+            payload = dict(state=state, title='Título del servidor', message='Mensaje del servidor',
+                           terminal=True, can_restart=allowed, entitlement_granted=state == 'confirmed',
+                           payment_date_label='Fecha de pago', paid_at_display='')
+            with self.subTest(state=state, allowed=allowed), patch(
+                    'store.views._result_payload', return_value=payload):
+                page = self.client.get(self.url())
+                self.assertContains(page, f'data-state="{state}" data-terminal="true"')
+                self.assertContains(page, 'Mensaje del servidor')
+                self.assertContains(page, 'name="csrfmiddlewaretoken"')
+                self.assertContains(page, f'name="expected_order" value="{self.order.public_id}"')
+                self.assertContains(page, f'name="expected_intent" value="{self.order.creation_key}"')
+                action = reverse('store_restart_checkout', args=[self.product.slug])
+                hidden = '' if allowed else ' hidden'
+                self.assertContains(page, f'method="post" action="{action}"{hidden}>')
+                self.assertContains(page, 'id="refresh" hidden')
+                self.assertNotContains(page, 'correo enviado')
+
+    def test_result_privacy_and_identity_across_html_and_json(self):
+        for url in [self.url(), self.status_url(), reverse('store_result'), reverse('store_result_status')]:
+            for browser in [self.client, Client()]:
+                response = browser.get(url)
+                self.assertIn('private', response['Cache-Control'])
+                self.assertIn('no-store', response['Cache-Control'])
+                self.assertIn('Cookie', response['Vary'])
+                if response['Content-Type'].startswith('text/html'):
+                    self.assertContains(response, 'noindex,nofollow', status_code=response.status_code)
+        page = self.client.get(self.url())
+        self.assertContains(page, f'data-status-url="{self.status_url()}"')
+        self.assertContains(page, f'href="{self.url()}"')
+        self.assertContains(page, 'Entorno TEST')
+        missing = Client().get(self.url())
+        self.assertContains(missing, reverse('store_recover'), status_code=404)
+        self.assertNotContains(missing, 'data-status-url', status_code=404)
+        self.assertEqual(Client().get(self.status_url()).json(), {'state': 'unavailable'})
+        self.assertEqual(self.client.get(reverse('store_result_status')).json(),
+                         {'state': 'selection_required'})
 
     def test_other_session_and_guessed_identifier_cannot_read_order(self):
         stranger = Client()

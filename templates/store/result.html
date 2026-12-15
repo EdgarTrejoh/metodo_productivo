@@ -1,49 +1,105 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Estado del pedido | Método Productivo{% endblock %}
+{% block meta_description %}Consulta el estado de tu compra en Método Productivo.{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store_result.css' %}">{% endblock %}
+{% block main_class %}interior-main order-main{% endblock %}
 {% block content %}
-<section class="interior-main store-result" aria-labelledby="store-result-title">
+<div class="order-shell">
+  {% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current='Estado del pedido' %}
+</div>
+<section class="order-hero" aria-labelledby="store-result-title">
+  <p class="eyebrow">Tienda · Consulta de compra</p>
   <h1 id="store-result-title">Estado de tu pedido</h1>
-  {% if choices %}
-    <h2>Selecciona la compra que quieres consultar</h2>
-    <p>Esta sesión contiene varias compras. Selecciona la referencia correspondiente; el retorno de Checkout no determina el estado del pago.</p>
-    <ul>
-      {% for choice in choices %}<li><a href="{% url 'store_result' %}?pedido={{ choice.order.public_id }}">{{ choice.order.product_name_snapshot }} · {{ choice.reference }}</a></li>{% endfor %}
-    </ul>
-    <a href="{% url 'store_recover' %}">Recuperar una compra</a>
-  {% elif missing %}
-    <p>No hay una operación disponible para consultar en esta sesión.</p>
-    <a href="{% url 'store' %}">Volver a la tienda</a>
-  {% else %}
-    <div class="store-result-summary">
-      <p><strong>Producto</strong><span>{{ order.product_name_snapshot }}</span></p>
-      {% if order.product_version_snapshot %}<p><strong>Versión adquirida</strong><span>{{ order.product_version_snapshot }}</span></p>{% endif %}
-      <p><strong>Importe</strong><span>{{ amount|floatformat:2 }} {{ order.currency }}</span></p>
-      <p><strong>Referencia comercial</strong><span>{{ commercial_reference }}</span></p>
-      <p id="store-result-payment"{% if not projection.paid_at_display %} hidden{% endif %}><strong id="store-result-payment-label">{{ projection.payment_date_label }}</strong><span id="store-result-payment-date">{{ projection.paid_at_display }}</span></p>
-      <p id="store-result-entitlement"{% if not projection.entitlement_granted %} hidden{% endif %}><strong>Derecho de descarga</strong><span>Concedido</span></p>
-    </div>
-    <div id="store-result-state" class="store-result-state" data-status-url="{{ status_url }}">
-      <h2 id="store-result-state-title">{{ projection.title }}</h2>
-      <p id="store-result-message" role="status" aria-live="polite">{{ projection.message }}</p>
-    </div>
-    <p id="store-result-update" class="store-result-update" role="status" aria-live="polite"></p>
-    <p id="store-result-access"{% if not projection.entitlement_granted %} hidden{% endif %}>El acceso de descarga está concedido. Revisa el correo de entrega; si necesitas un enlace nuevo, usa la recuperación de compras.</p>
-    <div class="store-result-actions">
-      <a href="{{ result_url }}">Consultar estado de nuevo</a>
-      <a href="{% url 'store_recover' %}">Recuperar una compra</a>
-      <a href="{% url 'store' %}">Volver a la tienda</a>
-    </div>
-    <form id="store-result-restart" method="post" action="{% url 'store_restart_checkout' order.product.slug %}"{% if not projection.can_restart %} hidden{% endif %}>
-      {% csrf_token %}<input type="hidden" name="expected_order" value="{{ order.public_id }}">
-      <input type="hidden" name="expected_intent" value="{{ order.creation_key }}">
-      <button type="submit">Iniciar una compra nueva</button>
-    </form>
-  {% endif %}
+  <p class="interior-lead">Consulta cómo va tu compra y qué puedes hacer en cada paso.</p>
 </section>
+
+<div class="order-shell result-shell">
+  {% if choices %}
+    <section class="selection" id="choices" aria-labelledby="choices-title">
+      <h2 id="choices-title">Selecciona la compra que quieres consultar</h2>
+      <p>Elige la compra que corresponde según su referencia.</p>
+      <ul>
+        {% for choice in choices %}
+          <li><a href="{% url 'store_result' %}?pedido={{ choice.order.public_id }}">{{ choice.order.product_name_snapshot }}<small>{{ choice.reference }}</small></a></li>
+        {% endfor %}
+      </ul>
+      <a href="{% url 'store_recover' %}" class="tool-action tool-action-secondary">Recuperar una compra</a>
+    </section>
+  {% elif missing %}
+    <section class="selection" id="missing" aria-labelledby="missing-title">
+      <h2 id="missing-title">No hay una operación para consultar</h2>
+      <p>No encontramos una compra asociada a esta sesión. Si ya compraste, puedes recuperar el acceso con el correo que usaste.</p>
+      <div class="result-actions">
+        <a href="{% url 'store_recover' %}" class="tool-action tool-action-primary">Recuperar una compra</a>
+        <a href="{% url 'store' %}" class="tool-action tool-action-secondary">Volver a la tienda</a>
+      </div>
+    </section>
+  {% else %}
+    <div class="result-layout">
+      <section class="result-panel" id="store-result-state" aria-labelledby="store-result-state-title"
+               data-status-url="{{ status_url }}" data-state="{{ projection.state }}" data-terminal="{{ projection.terminal|yesno:'true,false' }}">
+        <p class="state-label">Estado de la operación</p>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <h2 id="store-result-state-title">{{ projection.title }}</h2>
+          <p class="state-message" id="store-result-message">{{ projection.message }}</p>
+        </div>
+        <div class="refresh" id="refresh" hidden>
+          <span>Actualizando automáticamente. Esta página se actualiza sola durante aproximadamente un minuto.</span>
+          <div class="bar" aria-hidden="true"></div>
+        </div>
+        <p id="store-result-update" class="notice" role="status" aria-live="polite"></p>
+        {% if order.environment == 'test' %}
+          <p class="test-note">Entorno TEST: los pagos son simulados. No se realizan cargos reales.</p>
+        {% endif %}
+        <p id="store-result-access"{% if not projection.entitlement_granted %} hidden{% endif %}>El derecho de descarga está concedido. Si no recibiste el correo, puedes recuperar el acceso según la vigencia y las descargas disponibles.</p>
+        <p class="ref-hint" id="ref-hint"{% if projection.state != 'issue' %} hidden{% endif %}>Cuando nos escribas, incluye la referencia que aparece en «Datos de tu pedido».</p>
+
+        <div class="result-actions">
+          <a id="recover-access" class="tool-action tool-action-primary" href="{% url 'store_recover' %}"{% if projection.state != 'confirmed' %} hidden{% endif %}>Recuperar el acceso a mi compra</a>
+          <a id="support" class="tool-action tool-action-primary" href="{% url 'contact' %}"{% if projection.state != 'issue' %} hidden{% endif %}>Escribir a soporte</a>
+          <a id="back-primary" class="tool-action tool-action-primary" href="{% url 'store' %}"{% if projection.state != 'closed' or projection.can_restart %} hidden{% endif %}>Volver a la tienda</a>
+          <form id="store-result-restart" class="restart-wrap" method="post" action="{% url 'store_restart_checkout' order.product.slug %}"{% if not projection.can_restart %} hidden{% endif %}>
+            {% csrf_token %}
+            <input type="hidden" name="expected_order" value="{{ order.public_id }}">
+            <input type="hidden" name="expected_intent" value="{{ order.creation_key }}">
+            <p id="restart-note"{% if projection.state == 'closed' %} hidden{% endif %}>Solo si deseas iniciar una operación distinta.</p>
+            <button id="restart" class="tool-action tool-action-{% if projection.state == 'closed' %}primary{% else %}secondary{% endif %}" type="submit">Iniciar una compra nueva</button>
+          </form>
+          <a id="consult" class="tool-action tool-action-{% if projection.state == 'pending' or projection.state == 'observed' %}primary{% else %}secondary{% endif %}" href="{{ result_url }}">Consultar de nuevo</a>
+          <a id="recover-purchase" class="tool-action tool-action-secondary" href="{% url 'store_recover' %}"{% if projection.state == 'confirmed' %} hidden{% endif %}>Recuperar una compra</a>
+          <a id="back-text" class="text-link" href="{% url 'store' %}"{% if projection.state == 'closed' and not projection.can_restart %} hidden{% endif %}>← Volver a la tienda</a>
+        </div>
+      </section>
+
+      <aside class="receipt" aria-label="Resumen del pedido">
+        <h2>Datos de tu pedido</h2>
+        <dl>
+          <div><dt>Producto</dt><dd>{{ order.product_name_snapshot }}</dd></div>
+          {% if order.product_version_snapshot %}<div><dt>Versión adquirida</dt><dd>{{ order.product_version_snapshot }}</dd></div>{% endif %}
+          <div><dt>Importe</dt><dd>${{ amount|floatformat:2 }} {{ order.currency }}</dd></div>
+          <div>
+            <dt>Referencia de la compra</dt>
+            <dd class="ref-row">
+              <span class="ref" id="reference">{{ commercial_reference }}</span>
+              <button class="copy" type="button" id="copy" aria-label="Copiar la referencia de la compra" hidden>Copiar</button>
+              <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
+            </dd>
+          </div>
+          <div id="store-result-payment"{% if not projection.paid_at_display %} hidden{% endif %}>
+            <dt id="store-result-payment-label">{{ projection.payment_date_label }}</dt>
+            <dd id="store-result-payment-date">{{ projection.paid_at_display }}</dd>
+          </div>
+          <div id="store-result-entitlement"{% if not projection.entitlement_granted %} hidden{% endif %}>
+            <dt>Derecho de descarga</dt><dd>Concedido</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  {% endif %}
+</div>
 {% endblock %}
 {% block extra_scripts %}
-{% if order and not projection.terminal %}
-<script src="{% static 'store_result.js' %}" defer></script>
-{% endif %}
+  {% if order %}<script src="{% static 'store_result.js' %}" defer></script>{% endif %}
 {% endblock %}

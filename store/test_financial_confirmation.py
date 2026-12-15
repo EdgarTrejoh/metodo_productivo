@@ -1795,7 +1795,9 @@ class FinancialConfirmationTests(TransactionTestCase):
         self.assertContains(page, 'Derecho de descarga')
         self.assertContains(page, 'Versión adquirida')
         self.assertNotContains(page, 'correo enviado')
-        self.assertNotContains(page, '/static/store_result.js')
+        self.assertContains(page, 'data-terminal="true"')
+        self.assertContains(page, 'id="refresh" hidden')
+        self.assertContains(page, 'id="copy"')
         self.assertEqual(DeliveryEntitlement.objects.filter(order=self.order).count(), 1)
         self.product.status = 'draft'
         self.product.save()

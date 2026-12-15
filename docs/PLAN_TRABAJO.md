@@ -6,7 +6,7 @@
 
 | Secuencia indispensable | Criterio de salida | Responsable sugerido | Estado |
 | --- | --- | --- | --- |
-| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). Ese día el promotor también aceptó [HV-08.01 · TI-01](#evidencia-de-hv-0801) y [HV-08.02 · TI-02](#evidencia-de-hv-0802). UAT-05 sigue abierta |
+| Corrección y homologación visual | Selección expresa de variantes, revisión de portal/Admin/tienda en escritorio y móvil, aceptación del promotor | Diseño, producto y desarrollo | En curso. El 15-dic-2026 concluyó la implementación y aceptación de los [siete prototipos aprobados de v1.6 (HV-01 a HV-07)](#matriz-de-homologación-visual). Ese día el promotor también aceptó [HV-08.01 · TI-01](#evidencia-de-hv-0801), [HV-08.02 · TI-02](#evidencia-de-hv-0802) y [HV-08.04 · TI-04](#evidencia-de-hv-0804). UAT-05 sigue abierta |
 | Estabilidad operativa | Causa o contención verificable del error de E/S, monitoreo y recuperación reproducible | Infraestructura y operación | Pendiente; paralelo a visual si el entorno sigue estable |
 | Staging O-02 y servicios externos | Dominio/TLS, Cloud Run/SQL, almacenamiento privado, correo, secretos, migración controlada, reversión y observabilidad aceptados | Infraestructura, seguridad y promotor | Pendiente; bloquea lanzamiento |
 | Aceptación comercial en staging | Móvil físico, transición y cese de polling, reenvío auténtico duplicado, perfiles/permisos, excepciones financieras y entrega de archivo válido | QA, finanzas, seguridad y promotor | Pendiente; bloquea cobros LIVE |
@@ -29,8 +29,9 @@
 | HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
 | HV-08.01 · TI-01 · Catálogo de Tienda V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0801) |
 | HV-08.02 · TI-02 · Ficha del producto V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0802) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-03–TI-06 | 16 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01 y HV-08.02 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). UAT-03 sigue abierta |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03, TI-03, TI-05 y TI-06 | 15 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02 y HV-08.04 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
 
 ### Evidencia de HV-01
 
@@ -519,3 +520,33 @@ Se conservaron las 44 capturas y los resultados de la integración sin repetir p
 - Pasaron las siete pruebas focalizadas. Se verificaron POST, CSRF, correspondencia de `intent` con la sesión y autorización de la vista previa. No se inició ninguna compra ni se generaron eventos financieros.
 
 UAT-05 sigue abierta para las 16 pantallas restantes y los elementos complementarios. HV-08.03 / TI-03 requiere instrucciones expresas del promotor.
+
+### Referencia visual de HV-08.04
+
+El 15 de diciembre de 2026 el promotor aprobó Estado del pedido V03-E y las precisiones de presentación de TI-04. Prototipo `MP_StoreResult_V03-E.html`, SHA-256 `25b0b286f5910f16b7217f6bc392221917338bc904d5fd46e9bd58517b06c1a4`. Base `17d1fe785a681ec8dc12ac151fd4db5b52b2e957`. Se adelantó TI-04 por autorización expresa. TI-03 conserva su identificador y sigue pendiente.
+
+La página `/tienda/resultado/` usa la selección por sesión y pedido. La presentación conserva los textos de `_result_projection()`, los atributos de `_result_payload()`, los datos históricos y las fechas locales de Django. Solo `can_restart` autoriza mostrar el formulario POST de nueva compra. La marca terminal detiene la consulta automática. El derecho concedido no acredita recepción del correo, descarga, cuotas ni vigencia.
+
+### Evidencia de HV-08.04
+
+El 15 de diciembre de 2026 el promotor aceptó definitivamente la implementación visual de Estado del pedido V03-E (TI-04). Aceptó los siete estados, la consistencia entre la vista inicial de Django y las actualizaciones JSON, la jerarquía de acciones según las autorizaciones del servidor y el tratamiento de los fallos temporales y del límite de actualización. También aceptó la distinción entre pago, derecho de descarga y disponibilidad efectiva, las adaptaciones de JavaScript y pruebas focalizadas, las variaciones menores de renderizado y los límites de la validación aislada. Se conservaron las 75 capturas sin repetir pruebas locales durante el cierre.
+
+La tabla enlaza capturas completas de Chrome en escritorio y móvil y el resultado tras actualizar mediante JSON controlado. Se utilizaron datos ficticios en memoria. Las variantes «nueva compra» representan la autorización visible del servidor sin enviar el formulario.
+
+| Estado | Consulta automática | Acción principal | 1365 × 900 | 390 × 844 | 369 × 545 | Comparación con JSON |
+|---|---|---|---|---|---|---|
+| pending | Sí | Consultar de nuevo | [Ver](../qa_artifacts/hv08-04-result-pending-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-pending-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-pending-369x545-full.png) | Inicial |
+| observed | Sí | Consultar de nuevo | [Ver](../qa_artifacts/hv08-04-result-observed-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-observed-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-observed-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-pending-observed-390.png) |
+| confirmed | No | Recuperar el acceso | [Ver](../qa_artifacts/hv08-04-result-confirmed-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-confirmed-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-confirmed-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-pending-confirmed-390.png) |
+| confirmed con nueva compra | No | Recuperar el acceso | [Ver](../qa_artifacts/hv08-04-result-confirmed-new-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-confirmed-new-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-confirmed-new-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-observed-confirmed-new-390.png) |
+| issue | No | Escribir a soporte | [Ver](../qa_artifacts/hv08-04-result-issue-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-issue-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-issue-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-pending-issue-390.png) |
+| closed | No | Volver a la tienda | [Ver](../qa_artifacts/hv08-04-result-closed-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-closed-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-closed-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-pending-closed-390.png) |
+| closed con nueva compra | No | Iniciar una compra nueva | [Ver](../qa_artifacts/hv08-04-result-closed-new-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-closed-new-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-closed-new-369x545-full.png) | [Coincide](../qa_artifacts/hv08-04-transition-pending-closed-new-390.png) |
+| choices | No | Seleccionar pedido | [Ver](../qa_artifacts/hv08-04-result-choices-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-choices-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-choices-369x545-full.png) | Solo HTML |
+| missing | No | Recuperar una compra | [Ver](../qa_artifacts/hv08-04-result-missing-1365x900-full.png) | [Ver](../qa_artifacts/hv08-04-result-missing-390x844-full.png) | [Ver](../qa_artifacts/hv08-04-result-missing-369x545-full.png) | Solo HTML |
+
+- Las 81 comparaciones del contenido principal coincidieron con el prototipo al igualar datos, mensajes autorizados y etiquetas, retirar los simuladores y usar movimiento reducido. Se revisaron las tres ventanas indicadas y los anchos 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto, sin desbordamiento horizontal.
+- Se comprobaron las transiciones de la tabla, la [confirmación desde entrega en revisión](../qa_artifacts/hv08-04-transition-observed-confirmed-390.png), el [fallo temporal](../qa_artifacts/hv08-04-transition-pending-fail-390.png), la [recuperación posterior](../qa_artifacts/hv08-04-transition-retry-confirmed-390.png) y el [límite de 60 segundos](../qa_artifacts/hv08-04-timeout-390.png) con cancelación de la consulta pendiente. Las 16 capturas de actualizaciones exitosas en escritorio y móvil coincidieron con los estados iniciales equivalentes. La consulta mantuvo el mismo pedido.
+- Se verificaron teclado, foco, puntero, regiones de aviso, copia con portapapeles simulado y [selección manual](../qa_artifacts/hv08-04-manual.png). Se compararon las nueve pantallas anteriores en tres tamaños. Se observaron variaciones de rasterizado sin cambios en sus archivos ni carga de estilos o scripts de TI-04.
+- Pasaron 12 pruebas de Django en SQLite en memoria y 12 de JavaScript. En la prueba de confirmación que requiere PostgreSQL se actualizó únicamente la comprobación de presentación terminal, ya que copiar la referencia requiere el script. Ese caso de integración no se ejecutó en este corte. Se verificó la ausencia de consultas automáticas en estado terminal de forma aislada.
+- Las 75 capturas no acreditan una transacción real. No se iniciaron compras ni se cambiaron pedidos operativos. UAT-03 permanece abierta para la acreditación operativa integral. UAT-05 sigue abierta para las 15 pantallas restantes y los elementos complementarios. TI-03, TI-05 y TI-06 requieren instrucciones expresas del promotor.
