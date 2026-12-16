@@ -11,16 +11,53 @@
   <meta property="og:url" content="{{ canonical_url }}">
   {% endif %}
 {% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'article_detail.css' %}">{% endblock %}
 {% block main_class %}interior-main article-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with parent_label='Contenidos' parent_url='blog' current=article.title %}
+<div class="article-shell">
+  {% include 'includes/breadcrumb.html' with parent_label='Contenidos' parent_url='blog' current=article.title %}
+</div>
 <article class="article-detail">
-  {% if preview %}<p class="editorial-preview-notice">Vista previa editorial · Solo para personal autorizado. Guarda los cambios antes de revisar esta vista.</p>{% endif %}
-  <header class="article-header"><p class="eyebrow">{{ article.get_category_display }} · Contenidos</p><h1>{{ article.title }}</h1><p class="article-summary">{{ article.summary }}</p>{% if article.published_at %}<time datetime="{{ article.published_at|date:'Y-m-d' }}">Publicado el {{ article.published_at|date:'j F Y' }}</time>{% endif %}</header>
-  {% if article.featured_image %}<figure class="article-featured-image"><img src="{{ article.featured_image.public_url }}" alt="{{ article.featured_image.alt_text }}"><figcaption>{{ article.featured_image.description }}</figcaption></figure>{% endif %}
+  {% if preview %}
+    <p class="editorial-preview-notice">Vista previa editorial · Solo para personal autorizado. Guarda los cambios antes de revisar esta vista.</p>
+  {% endif %}
+  <header class="article-header">
+    <p class="eyebrow">{{ article.get_category_display }} · Contenidos</p>
+    <h1>{{ article.title }}</h1>
+    <p class="article-summary">{{ article.summary }}</p>
+    {% if article.published_at %}
+      <time datetime="{{ article.published_at|date:'Y-m-d' }}">Publicado el {{ article.published_at|date:'j' }} de {{ article.published_at|date:'F'|lower }} de {{ article.published_at|date:'Y' }}</time>
+    {% endif %}
+  </header>
+  {% if article.featured_image %}
+    <figure class="article-featured-image">
+      <img src="{{ article.featured_image.public_url }}" alt="{{ article.featured_image.alt_text }}">
+      {% if article.featured_image.description %}<figcaption>{{ article.featured_image.description }}</figcaption>{% endif %}
+    </figure>
+  {% endif %}
   <div class="article-body">{{ article.body|article_tables }}</div>
-  {% if video %}<section class="article-related-video" aria-labelledby="article-video-title"><h2 id="article-video-title">Video relacionado</h2>{% include 'includes/video_card.html' with video=video %}</section>{% endif %}
-  <aside class="article-cta"><p>Explora una aplicación práctica relacionada con esta lectura.</p><a class="button" href="{% url article.cta_target %}">{{ article.get_cta_target_display }} <span aria-hidden="true">→</span></a></aside>
+
+  <aside class="article-cta" aria-label="Aplicación relacionada">
+    {% if article.cta_target == 'break_even' %}
+      <p>Calcula cuántas ventas necesitas para cubrir tus costos, bajo tus propios supuestos.</p>
+    {% elif article.cta_target == 'tools' %}
+      <p>Prueba herramientas prácticas para ordenar los números de tu negocio.</p>
+    {% elif article.cta_target == 'resources' %}
+      <p>Explora recursos para aplicar esta lectura en tu negocio.</p>
+    {% elif article.cta_target == 'entry' %}
+      <p>Haz una lectura rápida de las prácticas de tu empresa con el Check PyME.</p>
+    {% endif %}
+    <a class="tool-action tool-action-primary" href="{% url article.cta_target %}">
+      {% if article.cta_target == 'tools' %}Explorar herramientas{% elif article.cta_target == 'resources' %}Explorar recursos{% else %}{{ article.get_cta_target_display }}{% endif %} <span aria-hidden="true">→</span>
+    </a>
+  </aside>
+
+  {% if video %}
+    <section class="article-related-video" aria-labelledby="article-video-title">
+      <h2 id="article-video-title">Video relacionado</h2>
+      {% include 'includes/video_card.html' with video=video %}
+    </section>
+  {% endif %}
   <p class="article-return"><a href="{% url 'blog' %}">← Volver a Contenidos</a></p>
 </article>
 {% endblock %}

@@ -33,8 +33,9 @@
 | HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). [Transición local acreditada posteriormente por el promotor](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03) |
 | HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
 | HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 12 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-08 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
+| HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) |
+| PU-08, PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 11 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-09 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -682,4 +683,34 @@ En Chrome con y sin JavaScript, Playwright trasladó los POST nativos con cookie
 
 Con la aceptación de HV-08.03, el promotor cerró HV-08 el 15 de diciembre de 2026. La tienda digital suma **6/6 pantallas aceptadas (100 %)**, de TI-01 a TI-06. El cierre cubre exclusivamente la homologación visual y el funcionamiento de las acciones de presentación. No autoriza la operación comercial LIVE.
 
-La homologación general alcanza **13/25 pantallas aceptadas (52 %)**. UAT-05 permanece abierta para las 12 pantallas restantes de la matriz y los elementos complementarios. Se conserva la acreditación de la transición automática local de UAT-03. Las demás familias esperan autorización expresa.
+Al cierre de HV-08, la homologación general alcanzó **13/25 pantallas aceptadas (52 %)**. UAT-05 quedó abierta para las 12 pantallas restantes y los elementos complementarios. Se conserva la acreditación de la transición automática local de UAT-03. Las demás familias esperan autorización expresa.
+
+### Referencia visual de HV-09
+
+El promotor aprobó Detalle de artículo V03-E (PU-07) y sus precisiones técnicas. La solicitud menciona `MP_ArticleDetail_V03.html`. Se utilizó el adjunto `MP_ArticleDetail_V03-E.html`, SHA-256 `f7a96e1cb163089060945317928350754651a086b2209f4d8261fd8e4470bacd`. Base `4d36d25c6ac2098c3953bde1031c193291d01ab0` en main.
+
+### Evidencia de HV-09
+
+El 15 de diciembre de 2026 el promotor otorgó su visto bueno definitivo a Detalle de artículo V03-E (HV-09 · PU-07). Aceptó el diseño implementado, las 54 comparaciones visuales realizadas, las 12/12 pruebas Django aprobadas, las 39/39 comparaciones coincidentes de las pantallas anteriores y las 22 capturas. También aceptó los cuatro CTA contextuales, el desplazamiento independiente de las tablas anchas y la conservación del saneamiento editorial, el SEO y la vista previa autorizada. El visto bueno incluye las diferencias visuales menores y las limitaciones documentadas. La reproducción remota de video quedó sin acreditar en esta intervención. Se conservaron las evidencias sin repetir pruebas locales durante el cierre.
+
+El [artículo de integración](http://127.0.0.1:8777/blog/articulo-sintetico-integracion/) y el [segundo artículo](http://127.0.0.1:8777/blog/segundo-articulo-sintetico/) devolvieron HTTP 200. Ambos usan el CTA Check PyME y carecen de portada, tabla y video. Las variantes se renderizaron en memoria con datos sintéticos. La ilustración del prototipo se utilizó solamente en las pruebas. La pantalla conserva la proporción natural sin imponer las dimensiones de muestra.
+
+| Caso | 1365 × 900 | 390 × 844 | 369 × 545 |
+|---|---|---|---|
+| Artículo de integración local | [Ver](../qa_artifacts/hv09-article-live-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-live-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-live-369x545-full.png) |
+| Completo · Finanzas · Punto de equilibrio | [Ver](../qa_artifacts/hv09-article-complete-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-complete-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-complete-369x545-full.png) |
+| Sin portada · Negocios · Herramientas | [Ver](../qa_artifacts/hv09-article-no-image-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-no-image-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-no-image-369x545-full.png) |
+| Sin video · Datos · Recursos | [Ver](../qa_artifacts/hv09-article-no-video-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-no-video-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-no-video-369x545-full.png) |
+| Sin portada ni video · Tecnología · Check PyME | [Ver](../qa_artifacts/hv09-article-text-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-text-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-text-369x545-full.png) |
+| Vista previa autorizada sin fecha | [Ver](../qa_artifacts/hv09-article-preview-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-preview-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-preview-369x545-full.png) |
+| Título de 180 caracteres, resumen de 360, tabla de 13 columnas, imagen insertada y texto extenso | [Ver](../qa_artifacts/hv09-article-wide-1365x900-full.png) | [Ver](../qa_artifacts/hv09-article-wide-390x844-full.png) | [Ver](../qa_artifacts/hv09-article-wide-369x545-full.png) |
+
+**Comparación visual.** Se compararon seis escenarios sintéticos en las tres resoluciones de la tabla y en 760, 761, 850, 851, 1050 y 1051 px de ancho a 900 px de alto. Se retiraron controles y simulaciones de la referencia y se igualaron Inter local, contenido y elementos opcionales. Se midieron posición horizontal, ancho, altura, tamaño de letra, interlineado y color de los bloques aplicables. Se conservó la columna de 72ch. La altura del cuerpo varía con el marcado saneado, los párrafos de Quill en las celdas, la imagen insertada y el desplazamiento de tablas. No se exigió igualdad de píxeles. Los dos artículos locales y los seis escenarios se ajustaron sin desbordamiento horizontal de página. Coincidieron 39/39 comparaciones de las trece pantallas aceptadas con el mismo HTML aislado y recursos locales frente a los del commit base.
+
+**Tablas y navegación.** Se mantuvo `article_tables`, con región enfocada por tabulador y desplazamiento mediante flechas sin mover la página. [Tabla desplazada en móvil](../qa_artifacts/hv09-article-table-scroll-390x844.png). Se verificaron encabezados, alineación derecha y centrada en párrafos autorizados y cifras tabulares. No se infirieron columnas numéricas ni se amplió el saneamiento. Los cuatro destinos del CTA y el regreso a Contenidos respondieron HTTP 200. Chrome comprobó foco, hover, movimiento reducido, fuentes y recursos locales.
+
+**Video.** Se conservaron `video_card.html`, `video_embed.js` y la selección de Django. No hubo solicitudes externas antes de activar el reproductor. La activación por teclado creó el iframe de YouTube con el identificador esperado y ocupó el área 16:9 en los nueve tamaños. Sin JavaScript se comprobó la navegación al enlace externo. Se interceptaron ambas solicitudes externas con el identificador sintético. No se verificó la reproducción de un video remoto real.
+
+**Pruebas focalizadas.** Pasaron 12 pruebas Django en SQLite en memoria sobre publicación, permisos de vista previa, SEO público y privado, saneamiento, tablas, imágenes, CTA y selección de video. La vista previa autorizada conserva el aviso, `noindex,nofollow` y la ausencia de canonical y Open Graph. Se conserva la diferencia vigente de selección del video entre la vista previa y la publicación pública.
+
+Con el cierre de HV-09, el portal público suma **8/11 pantallas aceptadas** y la tienda digital conserva **6/6 pantallas consolidadas**. La homologación general alcanza **14/25 pantallas aceptadas (56 %)**. UAT-05 permanece abierta para las 11 restantes y los elementos complementarios. Se mantiene la decisión sobre UAT-03. PU-08 espera autorización expresa del promotor.
