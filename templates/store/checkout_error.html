@@ -1,18 +1,57 @@
 {% extends 'base.html' %}
-{% block title %}Compra pendiente | Método Productivo{% endblock %}
+{% load static %}
+{% block title %}No se pudo continuar la compra | Método Productivo{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'store_checkout_error.css' %}">{% endblock %}
+{% block main_class %}interior-main error-main{% endblock %}
 {% block content %}
-<main class="interior-main">
-  <h1>No se pudo continuar la compra</h1>
-  <p>{{ message }}</p>
-  <p>Un pedido pendiente puede continuar en conciliación. Revisa tu correo antes de iniciar otro pago.</p>
-  {% if restart_order %}
-    <form method="post" action="{% url 'store_restart_checkout' product.slug %}">
-      {% csrf_token %}
-      <input type="hidden" name="expected_order" value="{{ restart_order.public_id }}">
-      <input type="hidden" name="expected_intent" value="{{ restart_order.creation_key }}">
-      <button type="submit">Iniciar una compra nueva</button>
-    </form>
-  {% endif %}
-  <a href="{% url 'store' %}">Volver a la tienda</a>
-</main>
+<div class="error-wrap">
+  {% include 'includes/breadcrumb.html' with parent_label='Tienda' parent_url='store' current='No se pudo continuar la compra' %}
+</div>
+<section class="error-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Tienda · Estado de compra</p>
+  <h1 id="page-title" tabindex="-1">No se pudo continuar la compra</h1>
+  <p class="interior-lead">Revisa qué ocurrió antes de iniciar otra operación.</p>
+</section>
+
+<div class="error-wrap error-shell">
+  <div class="error-grid">
+    <section class="error-card" aria-labelledby="error-title">
+      <p class="state-label">Incidencia en la operación</p>
+      <h2 id="error-title">Esto es lo que pasó</h2>
+      <p class="notice" role="status" aria-live="polite" aria-atomic="true">{{ message }}</p>
+      <p class="charge-note">Este aviso no confirma si se realizó un cargo. Un pedido pendiente puede seguir procesándose. Revisa tu correo antes de iniciar otro pago.</p>
+      <div class="checkout-actions">
+        {% if result_url %}
+          <a href="{{ result_url }}" class="tool-action tool-action-primary">Consultar estado del pedido</a>
+        {% else %}
+          <a href="{% url 'store' %}" class="tool-action tool-action-primary">Volver a la tienda</a>
+        {% endif %}
+        <a href="{% url 'contact' %}" class="tool-action tool-action-secondary">Escribir a soporte</a>
+        {% if restart_url %}
+          <form class="restart" method="post" action="{{ restart_url }}">
+            {% csrf_token %}
+            <input type="hidden" name="expected_order" value="{{ expected_order }}">
+            <input type="hidden" name="expected_intent" value="{{ expected_intent }}">
+            <button type="submit" class="tool-action tool-action-secondary">Iniciar una compra nueva</button>
+            <p class="restart-note">Antes de iniciar otra compra, verificaremos que la operación anterior permita continuar. Si tienes un pago pendiente de confirmar, no realices otro pago.</p>
+          </form>
+        {% endif %}
+      </div>
+    </section>
+    <aside class="guide-card" aria-labelledby="guide-title">
+      <h2 id="guide-title">Antes de volver a comprar</h2>
+      <ol>
+        <li>Revisa el correo que usaste al pagar.</li>
+        <li>Si hay una operación pendiente, no repitas el pago hasta conocer su estado.</li>
+        <li>Si no recibes correo o ves un cargo que no reconoces, escríbenos.</li>
+      </ol>
+      <div class="guide-links">
+        <a href="{% url 'store_recover' %}">Recuperar el acceso a una compra</a>
+        <a href="{% url 'contact' %}">Contacto</a>
+        {% if result_url %}<a href="{% url 'store' %}">Volver a la tienda</a>{% endif %}
+      </div>
+    </aside>
+  </div>
+</div>
 {% endblock %}

@@ -65,19 +65,50 @@ def detail(request, slug):
     })
 
 
+def _checkout_error(request, product, intent_key, message, *, order=None, check_restart=False):
+    """Limit TI-03 actions to the submitted intention and TI-04 session scope."""
+    context = {'message': message}
+    intent = request.session.get(f'checkout_intent_{product.pk}')
+    if (intent_key and isinstance(intent, dict) and intent.get('product_id') == product.pk
+            and intent.get('creation_key') == intent_key):
+        # Use fresh, authorized data even when checkout failed before returning an order.
+        authorized = next((candidate for candidate in _session_result_orders(request)
+            if candidate.product_id == product.pk and str(candidate.creation_key) == intent_key
+            and (order is None or candidate.public_id == order.public_id)), None)
+        if authorized is not None:
+            context['result_url'] = _result_url(authorized)
+            if check_restart and _result_payload(request, authorized)['can_restart']:
+                context.update(restart_url=reverse('store_restart_checkout', args=[product.slug]),
+                               expected_order=authorized.public_id, expected_intent=authorized.creation_key)
+    return _private_result(render(request, 'store/checkout_error.html', context, status=409))
+
+
+def _checkout_message(exc):
+    if isinstance(exc, StripeProviderDataError) or isinstance(exc.__cause__, StripeProviderDataError):
+        return 'No pudimos verificar la información con el proveedor de pagos.'
+    if isinstance(exc, CheckoutPending):
+        return str(exc)
+    if isinstance(exc, FileVersionError) or isinstance(exc.__cause__, FileVersionError):
+        return 'No pudimos verificar el archivo del producto.'
+    if isinstance(exc, OrderConflict):
+        return 'Hay un conflicto con otra operación de compra.'
+    return 'No pudimos continuar con esta operación.'
+
+
 def checkout(request, slug):
     if request.method != 'POST':
         return redirect('store_detail', slug=slug)
     product = get_object_or_404(DigitalProduct.live(), slug=slug)
     if not _ready(product):
-        return render(request, 'store/checkout_error.html', {'message': 'Este producto aún no está preparado para venta TEST.'}, status=409)
+        return _checkout_error(request, product, request.POST.get('intent'),
+                               'Este producto aún no está preparado para venta TEST.')
     session_key = f'checkout_intent_{product.pk}'
     intention = request.session.get(session_key)
     if (not isinstance(intention, dict) or intention.get('product_id') != product.pk
             or request.POST.get('intent') != intention.get('creation_key')
             or not intention.get('operation_id') or not intention.get('request_key')):
-        return render(request, 'store/checkout_error.html',
-                      {'message': 'La intención de compra no corresponde a esta sesión y producto.'}, status=409)
+        return _checkout_error(request, product, request.POST.get('intent'),
+                               'La intención de compra no corresponde a esta sesión y producto.')
     order = None
     try:
         order = create_order(product_id=product.pk,
@@ -98,9 +129,8 @@ def checkout(request, slug):
             provider=StripeTestProvider.from_environment(),
             return_origin=settings.CHECKOUT_RETURN_ORIGIN)
     except (CheckoutPending, InvalidOrderOperation, OrderConflict, StripeProviderDataError, FileVersionError) as exc:
-        return render(request, 'store/checkout_error.html',
-                      {'message': str(exc), 'product': product,
-                       'restart_order': order}, status=409)
+        return _checkout_error(request, product, intention['creation_key'], _checkout_message(exc),
+                               order=order, check_restart=not isinstance(exc, CheckoutPending))
     return redirect(result.url)
 
 
@@ -145,9 +175,9 @@ def restart_checkout(request, slug):
             if not checkout_lineage_is_safe(order, lock=True):
                 paid_and_granted = safely_closed = False
             if not (paid_and_granted or safely_closed):
-                return render(request, 'store/checkout_error.html',
-                    {'message': 'Esta intención aún tiene una compra o sesión pendiente de resolver. Consulta su estado antes de iniciar otra.'},
-                    status=409)
+                return _checkout_error(request, product, str(expected_intent),
+                    'Esta intención aún tiene una compra o sesión pendiente de resolver. '
+                    'Consulta su estado antes de iniciar otra.', order=order)
             if safely_closed:
                 predecessor_id = order.pk
     request.session.pop(session_key, None)

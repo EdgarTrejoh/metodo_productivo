@@ -246,14 +246,17 @@ class CheckoutPublicIntentTests(TestCase):
                 response = browser.post(reverse('store_checkout', args=[product.slug]),
                     {'intent': intent['creation_key'], 'csrfmiddlewaretoken': csrf})
             self.assertEqual(response.status_code, 409)
-            self.assertContains(response, 'name="expected_order"', status_code=409)
-            self.assertContains(response, 'name="expected_intent"', status_code=409)
+            self.assertNotContains(response, '<form', status_code=409)
             order = Order.objects.get(creation_key=intent['creation_key'])
+            result_url = reverse('store_result') + '?pedido=' + str(order.public_id)
+            self.assertContains(response, f'href="{result_url}"', status_code=409)
             self.assertEqual(CheckoutRequest.objects.get(attempt__order=order).state,
                              CheckoutRequest.State.UNCERTAIN)
             restart = browser.post(reverse('store_restart_checkout', args=[product.slug]),
-                {'csrfmiddlewaretoken': csrf})
-            self.assertEqual(restart.status_code, 409)
+                {'csrfmiddlewaretoken': csrf, 'expected_order': order.public_id,
+                 'expected_intent': order.creation_key})
+            self.assertContains(restart, f'href="{result_url}"', status_code=409)
+            self.assertNotContains(restart, '<form', status_code=409)
             self.assertEqual(browser.session[f'checkout_intent_{product.pk}'], intent)
 
     def test_missing_intent_cannot_create_order(self):

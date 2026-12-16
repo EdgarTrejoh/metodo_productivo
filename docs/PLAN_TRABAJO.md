@@ -29,11 +29,12 @@
 | HV-07 · PU-04 · Punto de equilibrio V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-07) |
 | HV-08.01 · TI-01 · Catálogo de Tienda V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0801) |
 | HV-08.02 · TI-02 · Ficha del producto V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cerrada sin reservas por el promotor](#evidencia-de-hv-0802) |
+| HV-08.03 · TI-03 · Contingencias de compra V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-03](#evidencia-de-hv-0803) y [cierre de HV-08](#cierre-de-hv-08) |
 | HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). [Transición local acreditada posteriormente por el promotor](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03) |
 | HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
 | HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
-| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05, RE-01–RE-03 y TI-03 | 13 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-07, HV-08.01, HV-08.02, HV-08.04, HV-08.05 y HV-08.06 | UAT-05 abierta, incluidas OBS-07 y la reserva estética de OBS-14 en tienda |
+| PU-07, PU-08, PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 12 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-08 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -639,4 +640,46 @@ En una comprobación adicional se ejecutaron `recover()`, `recover_email()` cuan
 | Solicitud limitada | 0 | Solicitud recibida |
 | Dos compras elegibles | 2 | Solicitud recibida |
 
-Estas comprobaciones acreditan la presentación pública. No se procesaron notificaciones reales, se reemplazaron enlaces operativos ni se probó la entrega integral. Se mantienen las decisiones de UAT-03 y TI-03. El promotor ha aceptado 12 de 25 pantallas. UAT-05 sigue abierta para las 13 restantes y los elementos complementarios. HV-08.03 · TI-03 sigue pendiente de autorización expresa.
+Estas comprobaciones acreditan la presentación pública. No se procesaron notificaciones reales, se reemplazaron enlaces operativos ni se probó la entrega integral. Se mantienen las decisiones de UAT-03 y TI-03. Al cierre de HV-08.06, el promotor había aceptado 12 de 25 pantallas y TI-03 seguía pendiente.
+
+### Referencia visual de HV-08.03
+
+El 15 de diciembre de 2026 el promotor aprobó Contingencias de compra V03-E (TI-03) y las precisiones de presentación. La solicitud menciona `MP_StoreCheckoutError_V03.html`. La referencia utilizada es el adjunto `MP_StoreCheckoutError_V03-E.html`, SHA-256 `d27291901bba3c814e581187245c96ad14fbcec0e71abacb4aa3177e8022271a`. Base `941654b098f586e0175f29a5aba3c631803bad66` en main.
+
+Se ratifica la [decisión de reutilizar TI-03](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03). Las seis pantallas de tienda se conservan. Las contingencias utilizan una sola plantilla en los POST de compra y reinicio. No hay una URL GET independiente para la incidencia.
+
+### Evidencia de HV-08.03
+
+El 15 de diciembre de 2026 el promotor aceptó definitivamente Contingencias de compra V03-E (TI-03) sin ajustes adicionales. Aprobó el diseño implementado, las 99/99 comparaciones visuales coincidentes, las 8/8 pruebas Django aprobadas y las 36/36 comparaciones de conservación de las doce pantallas anteriores. Aceptó los once escenarios y sus 33 capturas, la corrección de la oferta de nueva compra, la consulta del pedido autorizado, la revalidación de elegibilidad y las limitaciones documentadas de las pruebas aisladas. Se conservaron las evidencias sin repetir pruebas locales durante el cierre.
+
+La tabla registra las acciones de cada captura con datos sintéticos. Siempre hay acceso a soporte, recuperación y tienda. La consulta requiere una coincidencia de producto e intención con el pedido autorizado por TI-04. No se selecciona el último pedido de la sesión. Sin una coincidencia inequívoca se omiten la consulta y el reinicio.
+
+| Contingencia | Consultar | Reiniciar | 1365 × 900 | 390 × 844 | 369 × 545 |
+|---|---|---|---|---|---|
+| Producto no preparado, sin intención identificable | No | No | [Ver](../qa_artifacts/hv08-03-checkout-product-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-product-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-product-369x545-full.png) |
+| Producto no preparado, pedido autorizado | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-product-order-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-product-order-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-product-order-369x545-full.png) |
+| Intención ajena o inválida | No | No | [Ver](../qa_artifacts/hv08-03-checkout-invalid-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-invalid-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-invalid-369x545-full.png) |
+| Sesión vinculada pendiente de conciliación | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-pending-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-pending-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-pending-369x545-full.png) |
+| Pago en revisión | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-review-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-review-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-review-369x545-full.png) |
+| Reinicio rechazado por operación pendiente | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-denied-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-denied-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-denied-369x545-full.png) |
+| Conflicto con pedido pendiente | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-conflict-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-conflict-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-conflict-369x545-full.png) |
+| Incidencia del proveedor con pedido pendiente | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-provider-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-provider-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-provider-369x545-full.png) |
+| Incidencia del archivo con pedido pendiente | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-file-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-file-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-file-369x545-full.png) |
+| Operación inválida con explicación genérica | Sí | No | [Ver](../qa_artifacts/hv08-03-checkout-generic-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-generic-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-generic-369x545-full.png) |
+| Conflicto con pedido elegible para reinicio | Sí | Sí | [Ver](../qa_artifacts/hv08-03-checkout-eligible-1365x900-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-eligible-390x844-full.png) | [Ver](../qa_artifacts/hv08-03-checkout-eligible-369x545-full.png) |
+
+**Hallazgo operativo del 15 de diciembre.** Antes se mostraba el formulario al existir `restart_order`. En los casos «La sesión vinculada requiere conciliación» y «Esta intención aún tiene una compra o sesión pendiente de resolver», se reprodujo el HTTP 409 con pedido autorizado, enlace a TI-04 mediante `_result_url()` y ausencia de formulario. El POST directo de una operación incierta sigue rechazado. La prueba que antes exigía los campos de reinicio para ese caso ahora verifica ambas respuestas y la identidad del pedido.
+
+**Elegibilidad.** Los casos de producto no preparado, intención inválida, compra pendiente, pago en revisión y reinicio rechazado no ofrecen reinicio. Para las demás incidencias con pedido autorizado, el formulario depende de `_result_payload()['can_restart']` y de la elegibilidad vigente. Se comprobaron también las variantes elegibles de proveedor y archivo. La consulta de presentación no produjo escrituras ni cambios de sesión. Se mantienen los controles de identidad, transacción y linaje del POST. Se conservan los mensajes de conciliación y se sustituyen las excepciones técnicas por explicaciones públicas según su tipo o causa.
+
+**Validación aislada.** Pasaron ocho pruebas Django de `CheckoutErrorTests` y `CheckoutPublicIntentTests` con SQLite en memoria, datos sintéticos y proveedor simulado. Incluyen sesiones y pedidos ajenos, campos manipulados, textos escapados, CSRF, respuesta privada, revalidación y redirección. Los rechazos ajenos a la plantilla conservan sus respuestas 403, 405 o 409 según el caso. El HTML de TI-03 mantiene `same-origin`, `private, no-store`, `Vary: Cookie` y `noindex,nofollow`.
+
+En Chrome con y sin JavaScript, Playwright trasladó los POST nativos con cookies, cuerpo y origen local al cliente Django aislado con CSRF obligatorio. El reinicio elegible devolvió 302 hacia la ficha. Se comprobó el destino sin seguir la redirección hacia el portal operativo. Al simular pérdida de elegibilidad entre la presentación y el POST, Django devolvió 409 sin formulario y la consulta navegó al pedido correcto de TI-04. No hubo llamadas a Stripe, compras operativas, entregas ni cambios en Finance. La validación aislada no acredita concurrencia real en PostgreSQL.
+
+**Comparación visual.** Coincidieron las 99 comparaciones del contenido principal de los 11 escenarios en las tres resoluciones de la tabla y en 760, 761, 850, 851, 1050 y 1051 px de ancho a 900 px de alto. Para comparar se retiraron las simulaciones y se igualaron Inter local, altura de cabecera, mensajes y acciones autorizadas. Cuando existe pedido consultable, la consulta ocupa la acción principal y el retorno a tienda pasa a la guía. Se verificaron mensajes largos sin desbordamiento horizontal, teclado, foco, cambio al pasar el puntero, movimiento reducido, logotipo y recursos locales. Coincidieron las 36 comparaciones de las doce pantallas aceptadas usando el mismo HTML aislado con los recursos actuales y los del commit base.
+
+### Cierre de HV-08
+
+Con la aceptación de HV-08.03, el promotor cerró HV-08 el 15 de diciembre de 2026. La tienda digital suma **6/6 pantallas aceptadas (100 %)**, de TI-01 a TI-06. El cierre cubre exclusivamente la homologación visual y el funcionamiento de las acciones de presentación. No autoriza la operación comercial LIVE.
+
+La homologación general alcanza **13/25 pantallas aceptadas (52 %)**. UAT-05 permanece abierta para las 12 pantallas restantes de la matriz y los elementos complementarios. Se conserva la acreditación de la transición automática local de UAT-03. Las demás familias esperan autorización expresa.
