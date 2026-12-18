@@ -1,0 +1,99 @@
+/* HV-11.01 · Solicitud de Mapa de Caja PyME */
+.site-main.resource-request {
+  --field:#6f8896;
+  --err:#a52828;
+  --amber:#9a723c;
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+body:has(.resource-request) .site-nav a[aria-current="location"] {text-decoration:none; box-shadow:inset 0 -3px 0 var(--green)}
+.request-shell {max-width:1240px; margin:0 auto; padding:0 28px}
+.resource-request .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.resource-request :is(h1,h2,h3) {font-family:inherit; font-weight:700; line-height:1.12}
+:where(.resource-request) p {margin:0}
+
+.request-hero {
+  background:var(--navy);
+  color:#fff;
+  padding:64px max(28px,calc((100% - 1184px)/2)) 68px;
+}
+.request-hero .eyebrow {font-weight:700; letter-spacing:.09em; color:#9cebdd; margin-bottom:10px}
+.request-hero h1 {
+  color:#fff;
+  max-width:850px;
+  font-size:clamp(2.45rem,4vw,3.65rem);
+  letter-spacing:-.045em;
+  line-height:1.08;
+  margin:12px 0 18px;
+}
+.request-hero h1 span {display:block; color:var(--mint)}
+.request-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+.resource-request .breadcrumb ol {flex-wrap:wrap; overflow-wrap:anywhere}
+.resource-request .breadcrumb li {min-width:0; align-items:normal}
+
+.request-grid {
+  display:grid;
+  max-width:1060px;
+  padding-top:30px;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+}
+.resource-request .tool-action {
+  width:100%;
+  min-height:46px;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+  cursor:pointer;
+  transition:background .16s;
+}
+.resource-request .tool-action-primary {background:var(--green); color:#052b25; border:1px solid transparent}
+.resource-request .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+.resource-request .form-card, .resource-request .aside-card {background:#fff; border:1px solid var(--border); border-radius:5px; padding:28px; min-width:0; overflow-wrap:anywhere}
+.resource-request .form-card {border-top:3px solid var(--green)}
+.resource-request .form-card.is-amber {border-top-color:var(--amber)}
+.resource-request .form-card h2, .resource-request .aside-card h2 {font-size:1.45rem; font-weight:700; letter-spacing:-.02em; margin:0 0 14px}
+.resource-request .form-card p, .resource-request .aside-card p {color:#43566a}
+.resource-request .field {margin:24px 0 20px}
+.resource-request .field label {display:block; font-weight:700; color:var(--navy); margin-bottom:7px}
+.resource-request .field label small {font-weight:600; color:#526677; font-size:.85em}
+.resource-request .field input {width:100%; max-width:none; min-width:0; min-height:48px; padding:12px; border:1px solid var(--field); border-radius:5px; font:inherit; color:var(--ink); background:#fff}
+.resource-request .field input[aria-invalid="true"] {border-color:var(--err); border-width:2px}
+.resource-request .form-card .field-error {display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:.88rem; font-weight:600; color:var(--err)}
+.resource-request .field-error:before {content:"!"; flex-shrink:0; width:18px; height:18px; border-radius:50%; background:var(--err); color:#fff; font-size:.75rem; font-weight:800; display:inline-flex; align-items:center; justify-content:center; margin-top:2px}
+.resource-request .privacy {font-size:.88rem}
+.resource-request .consent {display:flex; align-items:flex-start; gap:10px; margin:20px 0}
+.resource-request .consent input {width:20px; height:20px; flex:none; margin:3px 0}
+.resource-request .consent label {font-weight:400; font-size:.9rem; color:#43566a}
+.resource-request .form-card .notice {background:#f5f0e5; border-left:3px solid var(--amber); padding:16px; margin:15px 0; color:#654b20; font-size:.92rem}
+.resource-request .form-card .notice.general-error {border-left-color:var(--err); background:#fff4f4; color:var(--err)}
+.resource-request .form-actions {display:flex; flex-direction:column; gap:12px; margin-top:20px}
+.resource-request .aside-card .eyebrow {color:#075d4a; font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+.resource-request .weeks {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; margin:18px 0}
+.resource-request .weeks span {background:#e6f8f3; color:#075d4a; text-align:center; padding:8px 2px; font-size:.8rem; font-weight:700; border-radius:3px}
+.resource-request .aside-card h3 {letter-spacing:normal; font-size:1.05rem; margin:20px 0 8px}
+.resource-request .aside-card ul {padding-left:20px; margin:0 0 16px; color:#43566a}
+.resource-request .aside-card li+li {margin-top:6px}
+
+@media (max-width:1050px) {
+  .request-hero {padding:48px 28px}
+}
+@media (max-width:850px) {
+  .request-grid {grid-template-columns:1fr}
+  .resource-request :is(.form-card,.aside-card) {padding:22px}
+}
+@media (max-width:760px) {
+  .request-shell {padding-inline:16px}
+  .request-hero {padding:36px 18px 42px}
+  .request-hero h1 {font-size:clamp(2.2rem,8vw,3rem)}
+  .request-grid {padding-top:20px}
+  .resource-request :is(.form-card,.aside-card) {padding:20px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .resource-request .tool-action {transition:none}
+}

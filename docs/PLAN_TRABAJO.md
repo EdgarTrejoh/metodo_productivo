@@ -37,8 +37,9 @@
 | HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
 | HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) · [HV-09-A01 aceptado y cerrado el 18-dic-2026](#hv-09-a01) |
 | HV-10 · PU-08 · Catálogo de videos V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Evidencia de PU-08](#evidencia-de-hv-10). UAT-05 abierta |
-| PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 10 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-10 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
+| HV-11.01 · RE-01 · Mapa de Caja PyME V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-01](#evidencia-de-hv-1101). UAT-05 abierta |
+| PU-10, PU-11, CH-01–CH-05 y RE-02–RE-03 | 9 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-11.01 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -772,3 +773,27 @@ Se consultó el [artículo local publicado](http://127.0.0.1:8777/blog/articulo-
 |---|---|---|---|
 | Publicado | [1365 × 900](../qa_artifacts/hv09-a01-local-1365x900.png) | [390 × 844](../qa_artifacts/hv09-a01-local-390x844.png) | [369 × 545](../qa_artifacts/hv09-a01-local-369x545.png) |
 | Vista previa en memoria | [1365 × 900](../qa_artifacts/hv09-a01-preview-1365x900.png) | [390 × 844](../qa_artifacts/hv09-a01-preview-390x844.png) | [369 × 545](../qa_artifacts/hv09-a01-preview-369x545.png) |
+
+### Referencia visual de HV-11.01
+
+El 18-dic-2026 el promotor aprobó el diseño de Mapa de Caja PyME V03-E (RE-01) y sus precisiones técnicas. Prototipo `MP_LeadMagnetResource_V03-E.html` con SHA-256 `1bff04f55309d2288c8416472e3b9177b74eb71c026585b4f5a7e17116bb6828`. Base `c4cfcc08be1d7d20ffaecff0538244f31818b929`.
+
+### Evidencia de HV-11.01
+
+[Solicitud local](http://127.0.0.1:8777/recursos/mapa-de-caja-pyme/). El 18-dic-2026 el promotor otorgó el **VoBo definitivo a HV-11.01 · RE-01** en desarrollo. Aceptó la implementación visual, las 9/9 verificaciones del hero y las 9/9 del formulario, las 27/36 comparaciones idénticas y las nueve diferencias justificadas, las 45/45 comparaciones de conservación, las 7/7 pruebas Django, CSRF con y sin JavaScript, el consentimiento comercial opcional, las doce capturas y las limitaciones de la validación aislada. Se conservan las evidencias sin repetir pruebas locales.
+
+Portal público **9/11**, tienda digital **6/6**, flujo de recursos **1/3** y homologación general **16/25 (64 %)**. UAT-05 permanece abierta para las nueve pantallas restantes y los elementos complementarios. D-06 sigue pendiente de revisión jurídica antes de producción. Se mantienen las reglas de negocio y los cierres anteriores, incluidos HV-08, HV-09, HV-09-A01 y HV-10.
+
+- Chrome a 1365×900, 390×844, 369×545 y anchos de 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto. En las nueve resoluciones se comprobaron los estilos del hero contra Recursos y la cuadrícula, tarjeta y campo de correo contra Recuperación de compras. Se aplican las medidas de Recursos y «PyME» en menta en una segunda línea del único h1. El prototipo mostraba el título blanco. Se conserva la descripción vigente.
+- Cuatro estados por nueve resoluciones. Se comparó la región del formulario y la orientación con la referencia sin simulaciones, igualando Inter local, posición de inicio, textos vigentes y valores de Django. 27/36 coincidencias exactas. Las nueve diferencias se debieron al azul institucional de la casilla marcada. Al igualar únicamente ese color en la referencia en memoria coincidieron las nueve. Sin desbordamiento horizontal. Se comprobaron las trece semanas, teclado, foco visible, hover, movimiento reducido y recursos locales.
+- 45/45 comparaciones de conservación en las quince pantallas aceptadas a los tres tamaños principales, con HTML aislado de plantillas sin cambios y recursos locales contrastados con HEAD.
+- 7/7 pruebas Django de `leads.test_resource_presentation`. GET con indisponibilidad mantiene 200 y POST devuelve 503, ambos sin formulario. Errores de campo y límite conservan 200, mensajes del servidor y valores capturados. Consentimiento opcional desmarcado inicialmente. Redirección 302 hacia RE-02 con y sin consentimiento y ante aceptación o fallo simulado del correo.
+- Chrome con y sin JavaScript envió POST tradicional sin consentimiento. Se interceptó la navegación y se procesaron el cuerpo y los encabezados de origen y cookie en el cliente Django aislado con CSRF activo. Política same-origin, origen local, 302 a `/recursos/mapa-de-caja-pyme/gracias/` sin datos personales en URL y 403 sin cookie CSRF en ambas modalidades. No se añadió JavaScript. La prueba termina en la redirección.
+- Se simuló el registro de analítica incluso para GET, que normalmente registra una vista. Disponibilidad, límites, emisión y correo se simularon para las variantes. Se confirmó por separado en lectura que el archivo privado está disponible. Sin solicitudes operativas, envíos, cambios de enlaces ni modificación del Excel. La validación cubre la presentación y los contratos HTTP, sin acreditar entrega real ni revisar la aprobación jurídica. Se mantienen 72 horas y hasta tres accesos autorizados.
+
+| Estado | Escritorio | Móvil | Compacto |
+|---|---|---|---|
+| Disponible | [1365x900](../qa_artifacts/hv11-01-available-1365x900.png) | [390x844](../qa_artifacts/hv11-01-available-390x844.png) | [369x545](../qa_artifacts/hv11-01-available-369x545.png) |
+| No disponible | [1365x900](../qa_artifacts/hv11-01-unavailable-1365x900.png) | [390x844](../qa_artifacts/hv11-01-unavailable-390x844.png) | [369x545](../qa_artifacts/hv11-01-unavailable-369x545.png) |
+| Errores y consentimiento marcado | [1365x900](../qa_artifacts/hv11-01-errors-1365x900.png) | [390x844](../qa_artifacts/hv11-01-errors-390x844.png) | [369x545](../qa_artifacts/hv11-01-errors-369x545.png) |
+| Límite de solicitudes | [1365x900](../qa_artifacts/hv11-01-limited-1365x900.png) | [390x844](../qa_artifacts/hv11-01-limited-390x844.png) | [369x545](../qa_artifacts/hv11-01-limited-369x545.png) |
