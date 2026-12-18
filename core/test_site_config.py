@@ -12,6 +12,17 @@ EXAMPLE = (settings.BASE_DIR / 'config.example.yaml').read_text(encoding='utf-8'
 
 
 class SiteConfigurationTests(SimpleTestCase):
+    def assert_local_notice(self, response):
+        self.assertTemplateUsed(response, 'privacy.html')
+        self.assertContains(response, 'content="noindex,nofollow"')
+        self.assertNotContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+        self.assertNotContains(response, 'revisión jurídica')
+        self.assertContains(response, '<h1>', count=1)
+        for name in ('responsable', 'datos', 'finalidades', 'comercial', 'destinatarios',
+                     'conservacion', 'derechos', 'cambios'):
+            self.assertContains(response, f'href="#privacy-{name}"', count=1)
+            self.assertContains(response, f'id="privacy-{name}"', count=1)
+
     def config_file(self, contents):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -32,8 +43,8 @@ class SiteConfigurationTests(SimpleTestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context['site_admin_config_ready'])
             self.assertEqual(require_complete_notice_config()['responsable']['nombre_legal'], 'Persona Sintética')
-            self.assertContains(response, '<h1>Aviso de privacidad</h1>')
-            self.assertContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+            self.assertContains(response, '<h1>Aviso de <span>privacidad</span></h1>')
+            self.assert_local_notice(response)
             self.assertContains(response, 'Persona Sintética')
             self.assertContains(response, 'Domicilio sintético')
             self.assertContains(response, 'mailto:arco@example.invalid')
@@ -45,6 +56,25 @@ class SiteConfigurationTests(SimpleTestCase):
             self.assertContains(response, 'href="/privacidad/"')
             self.assertNotContains(response, 'Aviso de privacidad en preparación')
 
+        with override_settings(DJANGO_ENV='staging', SITE_CONFIG_PATH=path):
+            staging = self.client.get('/privacidad/')
+            self.assertTemplateNotUsed(staging, 'privacy.html')
+            self.assertContains(staging, 'Aviso de privacidad en preparación')
+            self.assertNotContains(staging, 'Persona Sintética')
+
+    def test_successive_reads_and_optional_channel(self):
+        path = self.config_file(EXAMPLE)
+        with override_settings(SITE_CONFIG_PATH=path):
+            first = self.client.get('/privacidad/')
+            self.assertNotContains(first, 'Canal alternativo:')
+            path.write_text(EXAMPLE.replace('canal_alternativo: ""', 'canal_alternativo: "<prueba>"')
+                            .replace('version_aviso: ""', 'version_aviso: "2"'), encoding='utf-8')
+            second = self.client.get('/privacidad/')
+            self.assertContains(second, 'Canal alternativo: &lt;prueba&gt;')
+            self.assertContains(second, 'versión 2 · fecha pendiente')
+            self.assertNotContains(second, str(path))
+            self.assertNotContains(second, '<prueba>')
+
     def test_missing_file_keeps_provisional_page_available(self):
         with TemporaryDirectory() as directory:
             with override_settings(SITE_CONFIG_PATH=Path(directory) / 'missing.yaml'):
@@ -52,9 +82,9 @@ class SiteConfigurationTests(SimpleTestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIsNone(response.context['site_admin_config'])
                 self.assertFalse(response.context['site_admin_config_ready'])
-                self.assertContains(response, '<h1>Aviso de privacidad</h1>')
+                self.assertContains(response, '<h1>Aviso de <span>privacidad</span></h1>')
                 self.assertContains(response, 'Nombre legal pendiente')
-                self.assertContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+                self.assert_local_notice(response)
                 with self.assertRaises(ImproperlyConfigured):
                     require_complete_notice_config()
 
@@ -63,7 +93,10 @@ class SiteConfigurationTests(SimpleTestCase):
         self.assertFalse(notice_config_complete(load_site_config(path)))
         with override_settings(SITE_CONFIG_PATH=path):
             response = self.client.get('/privacidad/')
-            self.assertContains(response, 'configuración administrativa local está incompleta')
+            self.assertFalse(response.context['site_admin_config_ready'])
+            self.assertContains(response, 'versión pendiente · fecha pendiente')
+            self.assertContains(response, 'Responsable de atención: pendiente')
+            self.assertNotContains(response, 'Canal alternativo:')
             self.assertContains(response, 'correo ARCO pendiente')
             self.assertContains(response, '4. Finalidad opcional: comunicaciones comerciales')
             self.assertContains(response, '5. Con quién compartimos tus datos')
@@ -97,7 +130,7 @@ class SiteConfigurationTests(SimpleTestCase):
         ):
             self.assertNotContains(response, marker)
         self.assertContains(response, '24 meses desde tu última interacción')
-        self.assertContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+        self.assert_local_notice(response)
 
     def test_integral_draft_has_eight_sections_and_approved_policy(self):
         response = self.client.get('/privacidad/?desde=check')
@@ -115,7 +148,7 @@ class SiteConfigurationTests(SimpleTestCase):
             with self.subTest(text=text):
                 self.assertContains(response, text)
         self.assertContains(response, 'data-privacy-return="check"')
-        self.assertContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+        self.assert_local_notice(response)
         self.assertNotContains(response, '[INSERTAR PLAZOS')
         self.assertNotContains(response, '[MEDIO Y PROCEDIMIENTO APROBADOS]')
         self.assertNotContains(response, 'Anexo: aviso simplificado')
@@ -143,7 +176,7 @@ class SiteConfigurationTests(SimpleTestCase):
                       'Ubicación sintética', 'href="https://example.invalid/privacidad/"'):
             with self.subTest(value=value):
                 self.assertContains(response, value)
-        self.assertContains(response, 'BORRADOR — NO AUTORIZADO PARA PUBLICACIÓN')
+        self.assert_local_notice(response)
         self.assertNotContains(response, 'Google Cloud')
         self.assertNotContains(response, 'Brevo')
 

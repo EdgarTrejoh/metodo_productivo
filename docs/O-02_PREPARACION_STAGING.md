@@ -38,6 +38,16 @@ La imagen [`Dockerfile`](../Dockerfile) usa Python 3.12, instala [`requirements.
 
 **Dependencia técnica del aviso (D06-DOC-01):** `config.yaml` es la fuente privada de los datos variables; `SITE_CONFIG_PATH` debe señalar un archivo legible suministrado fuera de la imagen. `compose.yaml` no lo monta automáticamente; en una prueba con contenedor, el montaje debe ser privado y de solo lectura. La vista actual de `DJANGO_ENV=staging` presenta `section.html` aunque el YAML esté completo; para mostrar el integral se requiere revisar y autorizar un cambio posterior en `core/views.py`, además de C-06/A-08 y validación jurídica/editorial antes de publicación. La [sección 11 del expediente D-06](privacidad/D06_EXPEDIENTE_PREPUBLICACION.md#11-contrato-técnico-del-yaml-y-continuidad-del-aviso) contiene la cadena de código y el checklist. Este párrafo documenta la dependencia; no habilita el aviso ni modifica el alcance de O-02.
 
+#### PU-10 · Condiciones del candidato del 18 de enero de 2027
+
+Pendiente en Escenario A. El VoBo visual local de PU-10 del 18-dic-2026 deja abiertas la habilitación técnica y la autorización de publicación. La aceptación del portal público y la operación comercial de Tienda se deciden por separado.
+
+- **Habilitación.** Antes del lanzamiento, autorizar y adecuar la condición local de `section()` y verificar en staging el documento integral, sus ocho secciones y los datos efectivos. Un HTTP 200 también puede corresponder a la página provisional. Revisar la indexación por separado. D-06 sigue pendiente.
+- **Suministro.** Conservar YAML para el lanzamiento. Definir ubicación externa, suministro al servicio web y valor efectivo de `SITE_CONFIG_PATH`, permisos mínimos de lectura, persistencia tras reinicio o despliegue, igualdad de versión y contenido en todas las instancias y responsable operativo. Excluir el archivo de Git y de la imagen.
+- **Aceptación de cada actualización.** (1) Obtener autorización sobre los datos. (2) Validar el archivo candidato con el lector y el control de completitud antes de sustituir el vigente. (3) Mantener identificada la versión anterior en almacenamiento protegido. (4) Aplicar el cambio controlado. (5) Verificar HTTP 200, versión, fecha y contenido integral en cada instancia. (6) Restituir la versión anterior y volver a verificar si falla el cambio.
+- **Infraestructura por determinar.** El lector consulta el archivo por petición de privacidad. La prueba con un archivo temporal acredita la relectura local. Queda por confirmar si bastará actualizar el archivo o se requerirá reiniciar o redesplegar el servicio. La actualización en caliente de la infraestructura definitiva sigue sin acreditarse.
+
+
 ## 3. Checklist previo sin cargos externos
 
 - [x] Inventariadas rutas, variables, secretos por nombre, archivos locales y dependencias de los módulos existentes (este documento).
