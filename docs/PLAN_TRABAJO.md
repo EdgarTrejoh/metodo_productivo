@@ -39,8 +39,9 @@
 | HV-10 · PU-08 · Catálogo de videos V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Evidencia de PU-08](#evidencia-de-hv-10). UAT-05 abierta |
 | HV-11.01 · RE-01 · Mapa de Caja PyME V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-01](#evidencia-de-hv-1101). UAT-05 abierta |
 | HV-11.02 · RE-02 · Confirmación de solicitud V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-02](#evidencia-de-hv-1102). UAT-05 abierta |
-| PU-10, PU-11, CH-01–CH-05 y RE-03 | 8 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-11.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
+| HV-11.03 · RE-03 · Acceso privado y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-03](#evidencia-de-hv-1103) y [cierre de HV-11](#cierre-de-hv-11) |
+| PU-10, PU-11 y CH-01–CH-05 | 7 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-11 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -827,3 +828,49 @@ Todos los estados ofrecen soporte, regreso a Recursos y Check PyME opcional. Los
 - 9/9 pruebas Django de `leads.test_thanks_presentation` con SQLite en memoria, sin migraciones. Se verificaron sesiones ausentes y sin coincidencia, acciones, privacidad, noindex,nofollow, HTTP 503 y 429, rechazo sin CSRF y ausencia de emisión adicional ante POST en SENT o PENDING. En ambos casos de consentimiento se comprobó que el reintento autorizado desactiva la solicitud sintética anterior, cambia el enlace, conserva la decisión comercial, inicia 72 horas con contador en cero, actualiza la sesión y redirige a RE-02.
 - Con JavaScript habilitado y deshabilitado, Chrome envió el POST tradicional con Origin local y política same-origin. Se interceptó la navegación y se procesaron cuerpo, cookie y origen mediante el cliente Django con CSRF activo y sesión sintética. HTTP 302 hacia RE-02 con CSRF válido y 403 sin cookie CSRF. El enlace para cambiar de correo abrió RE-01 mediante GET sin parámetros, con formulario limpio y consentimiento desmarcado. Sin JavaScript adicional.
 - Las pruebas utilizaron datos aislados y simularon servicios de correo, disponibilidad y límites. La comprobación de Chrome simuló también la emisión y terminó en la redirección. La validación cubre la presentación y el contrato de reintento en desarrollo. No acredita recepción de correo real ni autoriza textos productivos. No se generaron correos operativos ni se modificaron solicitudes, enlaces reales o el Excel.
+
+### Referencia visual de HV-11.03
+
+El 18-dic-2026 el promotor aprobó el diseño Acceso privado y descarga V03-E (RE-03) con las precisiones técnicas de la intervención. Adjunto `MP_LeadMagnetAccess_V03-E.html` con SHA-256 `ea25d7aeeadab8c14be97ed6109d3d3215bcfe48471d7695e16936043637bf8e`. Base `6a2af320bebd1a1d31c13c79dad431c9c74be023`.
+
+### Evidencia de HV-11.03
+
+El 18-dic-2026 el promotor otorgó el **VoBo definitivo a HV-11.03 · RE-03**. Aceptó las 81/81 comparaciones visuales, 11/11 pruebas Django, 51/51 comparaciones de conservación, nueve variantes y 27 capturas. Aceptó también la diferenciación de las incidencias HTTP 409, 410 y 503, las validaciones de CSRF, privacidad y cabeceras, la conservación del bloque transaccional y las reglas de consumo de accesos, así como las diferencias y limitaciones documentadas. Se omite el enlace privado en las evidencias.
+
+#### Pruebas automatizadas y evidencias aisladas
+
+| Presentación y HTTP | Acciones | Escritorio | Móvil | Compacto |
+|---|---|---|---|---|
+| Tres accesos · 200 | Confirmar descarga y volver a abrir | [1365x900](../qa_artifacts/hv11-03-three-1365x900.png) | [390x844](../qa_artifacts/hv11-03-three-390x844.png) | [369x545](../qa_artifacts/hv11-03-three-369x545.png) |
+| Dos accesos · 200 | Confirmar descarga y volver a abrir | [1365x900](../qa_artifacts/hv11-03-two-1365x900.png) | [390x844](../qa_artifacts/hv11-03-two-390x844.png) | [369x545](../qa_artifacts/hv11-03-two-369x545.png) |
+| Último acceso · 200 | Confirmar descarga y volver a abrir | [1365x900](../qa_artifacts/hv11-03-one-1365x900.png) | [390x844](../qa_artifacts/hv11-03-one-390x844.png) | [369x545](../qa_artifacts/hv11-03-one-369x545.png) |
+| Archivo ausente en GET · 200 | Volver a abrir y soporte y Recursos | [1365x900](../qa_artifacts/hv11-03-unavailable-1365x900.png) | [390x844](../qa_artifacts/hv11-03-unavailable-390x844.png) | [369x545](../qa_artifacts/hv11-03-unavailable-369x545.png) |
+| Vencido, sustituido o agotado · 410 | Solicitar otro enlace y soporte | [1365x900](../qa_artifacts/hv11-03-expired-1365x900.png) | [390x844](../qa_artifacts/hv11-03-expired-390x844.png) | [369x545](../qa_artifacts/hv11-03-expired-369x545.png) |
+| Operación inválida · 409 | Volver a abrir y soporte | [1365x900](../qa_artifacts/hv11-03-invalidop-1365x900.png) | [390x844](../qa_artifacts/hv11-03-invalidop-390x844.png) | [369x545](../qa_artifacts/hv11-03-invalidop-369x545.png) |
+| Operación autorizada previamente · 409 | Volver a abrir y soporte | [1365x900](../qa_artifacts/hv11-03-duplicate-1365x900.png) | [390x844](../qa_artifacts/hv11-03-duplicate-390x844.png) | [369x545](../qa_artifacts/hv11-03-duplicate-369x545.png) |
+| Conflicto al autorizar · 409 | Volver a abrir y soporte | [1365x900](../qa_artifacts/hv11-03-conflict-1365x900.png) | [390x844](../qa_artifacts/hv11-03-conflict-390x844.png) | [369x545](../qa_artifacts/hv11-03-conflict-369x545.png) |
+| Archivo ausente o error de apertura en POST · 503 | Volver a abrir y soporte | [1365x900](../qa_artifacts/hv11-03-storage-1365x900.png) | [390x844](../qa_artifacts/hv11-03-storage-390x844.png) | [369x545](../qa_artifacts/hv11-03-storage-369x545.png) |
+
+- La plantilla distingue las incidencias mediante el contexto de la vista. Los tres HTTP 409 indican respectivamente que la operación ya no está disponible, ya fue autorizada o no pudo autorizarse. Ninguno muestra vencimiento, agotamiento, cuota ni formulario. Solo el 410 ofrece solicitar otro enlace. El 503 informa que esta operación no consumió un acceso y evita asegurar que el enlace siga vigente. Se conservaron las condiciones, el bloque transaccional y FileResponse.
+- 11/11 pruebas Django de `leads.test_access_presentation` en SQLite en memoria. Se comprobaron las tres cuotas, agotamiento, vencimiento después del GET, sustitución, operación de otra sesión o desplazada por otro GET, duplicado, reversión ante conflicto, indisponibilidad en GET y POST, error de apertura, CSRF y tokens desconocidos o malformados. Se verificaron el contador, los registros de autorización y los eventos. No se ejecutaron migraciones.
+- HTML 200, 409, 410 y 503 con `Cache-Control: private, no-store`, `Referrer-Policy: strict-origin`, `Vary: Cookie` y `noindex,nofollow`. Archivo 200 con `no-store` y `no-referrer`. El 403 por CSRF y los 404 se procesan fuera de la plantilla y conservan su tratamiento independiente. Las cabeceras específicas de RE-03 no se extienden a esas respuestas ni a los registros globales.
+- Chrome con y sin JavaScript. Navegación interceptada y solicitudes procesadas por Django aislado con sesión, cookie, origen y CSRF activo, sin acceso al Excel privado. En cada modalidad GET 200 sin consumo, POST 200 con transferencia de un archivo sintético y un único acceso autorizado, después GET 200 con operación distinta y dos accesos restantes. El bloqueo de reenvío impidió otro POST ante clic repetido y reenvío programático. El contador se mantuvo en tres hasta el GET. La interfaz no declara recepción ni guardado. Sin temporizadores, consultas automáticas ni envíos externos.
+- Chrome a 1365×900, 390×844, 369×545 y anchos de 760, 761, 850, 851, 1050 y 1051 px con altura de 900 px. Hero contrastado con RE-01 y cuadrícula y tarjetas con RE-02. Se incorporó el indicador de TI-05. 81/81 comparaciones coincidentes de las tarjetas de nueve variantes frente a la referencia adaptada en memoria con Inter local, igualando inicio de la región, indicador, mensajes, condiciones y acciones autorizadas. Se incluye el GET de nueva consulta también en accesos vigentes, el aviso de última consulta y el texto del 410 que contempla sustitución. Se verificaron navegación activa, logotipo local, teclado, foco, hover, movimiento reducido y ausencia de desbordamiento. Se conservaron 27 capturas sintéticas.
+- 51/51 comparaciones de conservación de las 17 pantallas anteriores en los tres tamaños principales con HTML aislado de plantillas sin cambios y recursos locales frente a la base. La validación aislada no acredita entrega operativa.
+
+#### Evidencia operativa local declarada por el promotor
+
+El 18-dic-2026 el promotor confirmó mediante su checklist los seis pasos satisfactorios del recorrido local. Se registran por separado de las pruebas automatizadas y sin repetir el recorrido durante el cierre.
+
+1. Solicitó la plantilla.
+2. Consultó la confirmación de solicitud.
+3. Recibió el correo en Mailpit.
+4. Consultó el enlace privado y vio tres accesos restantes.
+5. Descargó y abrió el archivo Excel.
+6. Volvió a consultar el enlace y vio dos accesos restantes.
+
+La recepción en Mailpit acredita el recorrido local. La entrega de correo en producción sigue sin acreditarse.
+
+### Cierre de HV-11
+
+El 18-dic-2026 se cerró el flujo de recursos con [RE-01](#evidencia-de-hv-1101), [RE-02](#evidencia-de-hv-1102) y [RE-03](#evidencia-de-hv-1103) aceptadas. Portal público **9/11**, tienda digital **6/6**, flujo de recursos **3/3 (100 %)** y homologación general **18/25 (72 %)**. UAT-05 permanece abierta para PU-10, PU-11, CH-01 a CH-05 y los elementos complementarios. D-06 sigue pendiente. Se mantienen los cierres anteriores.

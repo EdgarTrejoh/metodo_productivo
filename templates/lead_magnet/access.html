@@ -1,17 +1,91 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Acceso a la plantilla | Método Productivo{% endblock %}
-{% block main_class %}interior-main lead-magnet-main{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'lead_magnet_access.css' %}">{% endblock %}
+{% block main_class %}interior-main resource-access{% endblock %}
 {% block content %}
-<section class="lead-magnet-confirmation" aria-labelledby="page-title">
-  <p class="eyebrow">Recurso gratuito · Acceso privado</p><h1 id="page-title">Mapa de Caja PyME</h1>
-  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-  {% if valid and available %}
-    <p>Este enlace permite {{ remaining }} acceso{{ remaining|pluralize }} más. Confirmar autoriza una entrega del archivo Excel y consume un acceso; abrir esta página no lo consume.</p>
-    <form method="post">{% csrf_token %}<input type="hidden" name="operation" value="{{ operation }}"><button type="submit">Confirmar descarga</button></form>
-  {% elif not available and valid %}
-    <p role="status">El archivo privado no está disponible ahora. No se consumió un acceso.</p>
-  {% else %}
-    <p>Este enlace venció o agotó sus accesos. Puedes solicitar otro desde la <a href="{% url 'lead_magnet_resource' %}">página del recurso</a>.</p>
-  {% endif %}
+<section class="resource-access-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Recurso gratuito · Acceso privado</p>
+  <h1 id="page-title">Mapa de Caja <span>PyME</span></h1>
+  <p class="interior-lead">Descarga tu plantilla Excel de flujo de efectivo de 13 semanas.</p>
 </section>
+
+<div class="resource-access-shell resource-access-grid">
+  <section class="state-card{% if not valid or not available or remaining == 1 %} is-amber{% endif %}" aria-labelledby="state-title">
+    {% if issue == 'storage' or issue == 'unavailable' %}
+      <p class="state-label">Archivo no disponible</p>
+      <h2 id="state-title">No podemos entregar la plantilla ahora</h2>
+      <div class="state-message" role="alert">El archivo privado no está disponible ahora. Esta operación no consumió un acceso.</div>
+    {% elif issue %}
+      <p class="state-label">Incidencia de acceso</p>
+      <h2 id="state-title">{% if issue == 'duplicate' %}Operación previamente autorizada{% elif issue == 'conflict' %}No se pudo autorizar la descarga{% else %}Operación no disponible{% endif %}</h2>
+      <div class="state-message" role="alert">{{ error }}</div>
+    {% elif not valid %}
+      <p class="state-label">Acceso no disponible</p>
+      <h2 id="state-title">Este enlace ya no está vigente o agotó sus accesos</h2>
+      <div class="state-message" role="alert">Puedes solicitar otro enlace desde la página del recurso.</div>
+    {% elif available and operation %}
+      <p class="state-label">{% if remaining == 1 %}Último acceso{% else %}Enlace vigente{% endif %}</p>
+      <h2 id="state-title">Tu plantilla está lista</h2>
+      <div class="quota">
+        <strong>{{ remaining }}</strong>
+        <span>{% if remaining == 1 %}acceso restante{% else %}accesos restantes{% endif %}</span>
+        <small>Según la última consulta al servidor</small>
+      </div>
+      {% if remaining == 1 %}
+        <p class="notice">Te queda un acceso autorizado. Guarda el archivo en un lugar seguro cuando lo recibas.</p>
+      {% endif %}
+      <div class="state-message">Confirma la descarga cuando estés listo para recibir el archivo.</div>
+      <form id="confirm-form" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="operation" value="{{ operation }}">
+        <button class="tool-action tool-action-primary" type="submit">Confirmar descarga <span aria-hidden="true">↓</span></button>
+        <p class="dl-note">Confirmar la descarga consume un acceso solo si el servidor autoriza la entrega. Abrir esta página no lo consume.</p>
+        <p class="dl-status" role="status"></p>
+      </form>
+    {% endif %}
+    <div class="state-actions">
+      {% if not valid and not issue %}
+        <a class="tool-action tool-action-primary" href="{% url 'lead_magnet_resource' %}">Solicitar otro enlace</a>
+      {% else %}
+        <a class="tool-action {% if valid and available and operation %}tool-action-secondary{% else %}tool-action-primary{% endif %}" href="./">Volver a abrir el enlace</a>
+      {% endif %}
+      {% if issue == 'storage' or issue == 'unavailable' %}
+        <a class="tool-action tool-action-secondary" href="{% url 'contact' %}">Escribir a soporte</a>
+        {% if issue == 'unavailable' %}<a class="text-link" href="{% url 'resources' %}">Volver a Recursos</a>{% endif %}
+      {% elif issue or not valid %}
+        <a class="text-link" href="{% url 'contact' %}">Escribir a soporte</a>
+      {% endif %}
+    </div>
+  </section>
+
+  <aside class="aside-card" aria-label="Sobre el acceso">
+    <p class="eyebrow">Excel · 13 semanas</p>
+    <h2>Cómo funciona el acceso</h2>
+    {% if issue == 'storage' or issue == 'unavailable' %}
+      <p>Vuelve a abrir el enlace más tarde. Si el problema continúa, escríbenos.</p>
+    {% elif issue == 'duplicate' %}
+      <p>Consulta los accesos restantes antes de confirmar otra descarga. Si no recibiste el archivo, puedes escribir a soporte.</p>
+    {% elif issue %}
+      <p>Vuelve a abrir el enlace para consultar si puedes autorizar otra operación.</p>
+    {% elif not valid %}
+      <p>Solicita otro enlace desde la página del recurso.</p>
+    {% else %}
+      <p>Guarda el archivo en un lugar seguro cuando lo recibas.</p>
+    {% endif %}
+    <hr>
+    <ul>
+      <li>El enlace es privado y vence a los tres días de su emisión.</li>
+      <li>Permite hasta tres accesos autorizados.</li>
+      <li>Abrir esta página no consume un acceso.</li>
+      <li>Confirmar la descarga consume un acceso cuando el servidor autoriza la entrega.</li>
+    </ul>
+    <hr>
+    <p>La autorización no garantiza que el navegador haya terminado de recibir o guardar el archivo.</p>
+  </aside>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+  {% if valid and available and operation %}<script src="{% static 'lead_magnet_access.js' %}" defer></script>{% endif %}
 {% endblock %}

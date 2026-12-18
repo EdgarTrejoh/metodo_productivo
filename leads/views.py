@@ -1,5 +1,6 @@
 import re
 import uuid
+from functools import wraps
 
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import F
@@ -72,7 +73,20 @@ def thanks(request):
     return render(request, 'lead_magnet/thanks.html', {'claim': claim})
 
 
+def _private_access_html(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        if response.get('Content-Type', '').startswith('text/html'):
+            response['Cache-Control'] = 'private, no-store'
+            # Chrome conserva el origen para CSRF sin incluir el token en Referer.
+            response['Referrer-Policy'] = 'strict-origin'
+        return response
+    return wrapped
+
+
 @require_http_methods(['GET', 'POST'])
+@_private_access_html
 def access(request, token):
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
         raise Http404
@@ -82,31 +96,36 @@ def access(request, token):
     valid = claim.active and claim.expires_at > timezone.now() and claim.access_count < 3
     if request.method == 'GET':
         request.session[f'lm_operation_{claim.pk}'] = str(uuid.uuid4())
-        response = render(request, 'lead_magnet/access.html', {
-            'valid': valid, 'available': storage.available(RESOURCE_KEY),
+        available = storage.available(RESOURCE_KEY)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': valid, 'available': available,
+            'issue': 'unavailable' if valid and not available else None,
             'remaining': max(0, 3 - claim.access_count),
             'operation': request.session[f'lm_operation_{claim.pk}'],
         }, status=200 if valid else 410)
-        response['Cache-Control'] = 'no-store'
-        # Chrome enviaría Origin: null al confirmar un formulario bajo no-referrer.
-        # strict-origin conserva el origen para CSRF sin incluir el token de la URL.
-        response['Referrer-Policy'] = 'strict-origin'
-        return response
     operation = request.POST.get('operation', '')
     if operation != request.session.get(f'lm_operation_{claim.pk}'):
-        return render(request, 'lead_magnet/access.html', {'valid': False, 'error': 'Esta operación ya no está disponible.'}, status=409)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': False, 'issue': 'invalid', 'error': 'Esta operación ya no está disponible.',
+        }, status=409)
     try:
         operation_id = uuid.UUID(operation)
     except ValueError:
         raise Http404
     if LeadMagnetAccess.objects.filter(operation=operation_id).exists():
-        return render(request, 'lead_magnet/access.html', {'valid': False, 'error': 'La operación ya fue autorizada. Abre de nuevo el enlace para otro acceso.'}, status=409)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': False, 'issue': 'duplicate', 'error': 'La operación ya fue autorizada.',
+        }, status=409)
     if not storage.available(RESOURCE_KEY):
-        return render(request, 'lead_magnet/access.html', {'valid': valid, 'available': False, 'error': 'El archivo no está disponible ahora.'}, status=503)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': valid, 'available': False, 'issue': 'storage',
+        }, status=503)
     try:
         resource_file = storage.open(RESOURCE_KEY)
     except OSError:
-        return render(request, 'lead_magnet/access.html', {'valid': valid, 'available': False, 'error': 'El archivo no está disponible ahora.'}, status=503)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': valid, 'available': False, 'issue': 'storage',
+        }, status=503)
     try:
         with transaction.atomic():
             updated = LeadMagnetRequest.objects.filter(
@@ -120,7 +139,9 @@ def access(request, token):
             ProductEvent.objects.create(kind='LEADMAGNET_DELIVERED', execution=operation_id)
     except (IntegrityError, DatabaseError):
         resource_file.close()
-        return render(request, 'lead_magnet/access.html', {'valid': False, 'error': 'No se pudo autorizar esta operación. Actualiza el enlace e inténtalo de nuevo.'}, status=409)
+        return render(request, 'lead_magnet/access.html', {
+            'valid': False, 'issue': 'conflict', 'error': 'No se pudo autorizar esta operación.',
+        }, status=409)
     response = FileResponse(resource_file, as_attachment=True, filename=RESOURCE_FILENAME,
                             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Cache-Control'] = 'no-store'
