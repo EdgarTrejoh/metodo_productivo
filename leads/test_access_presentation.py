@@ -68,7 +68,6 @@ class ResourceAccessTests(TestCase):
             self.assertEqual(response['Cache-Control'], 'no-store')
             self.assertEqual(response['Referrer-Policy'], 'no-referrer')
             self.assertEqual(b''.join(response.streaming_content), b'PK-test')
-            response.close()
             self.count(count + 1)
         self.check_page(self.client.get(self.url), 410)
 
@@ -81,7 +80,8 @@ class ResourceAccessTests(TestCase):
     def test_duplicate(self):
         data = self.consult()
         response = self.client.post(self.url, data)
-        response.close()
+        # El cliente de Django cierra la respuesta al agotar el flujo.
+        self.assertEqual(b''.join(response.streaming_content), b'PK-test')
         self.assertIn('La operación ya fue autorizada', self.check_page(self.client.post(self.url, data), 409))
         self.count(1)
 
