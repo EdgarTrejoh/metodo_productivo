@@ -1,10 +1,13 @@
-"""Prepara los datos administrativos solo en el contexto de Privacidad."""
+"""Prepara los datos administrativos para Privacidad y Términos locales."""
+
+from django.conf import settings
 
 from .site_config import load_site_config, notice_config_complete
 
 
 def privacy_administration(request):
-    if not request.resolver_match or request.resolver_match.url_name != 'privacy':
+    route = getattr(request.resolver_match, 'url_name', None)
+    if route != 'privacy' and not (route == 'terms' and settings.DJANGO_ENV == 'local'):
         return {}
     data = load_site_config()
     return {

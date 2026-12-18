@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Términos de uso y compra | Método Productivo{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}
+  <link rel="stylesheet" href="{% static 'privacy.css' %}">
+  <link rel="stylesheet" href="{% static 'terms.css' %}">
+{% endblock %}
+{% block main_class %}interior-main privacy-main terms-main{% endblock %}
+{% block content %}
+<div class="privacy-shell">
+  {% include 'includes/breadcrumb.html' with current='Términos y condiciones' %}
+</div>
+<header class="privacy-hero">
+  <p class="eyebrow">Términos</p>
+  <h1>Términos de <span>uso y compra</span></h1>
+  <p class="interior-lead">Condiciones para usar el portal, descargar recursos y comprar productos digitales en la Tienda.</p>
+  <p class="legal-meta">Versión pendiente · Fecha de vigencia por definir</p>
+</header>
+
+<div class="privacy-shell legal-shell">
+  {% with operator=site_admin_config.responsable %}
+  <div class="legal-grid">
+    <aside aria-label="Contenido de los términos" class="legal-aside">
+      <details class="legal-index" id="legal-index" open>
+        <summary>Contenido</summary>
+        <nav aria-label="Secciones de los términos">
+          <ol>
+            <li><a href="#terminos-operador">Quién opera el portal</a></li>
+            <li><a href="#terminos-uso">Uso del portal</a></li>
+            <li><a href="#terminos-gratuitos">Check PyME y recursos gratuitos</a></li>
+            <li><a href="#terminos-tienda">Compras en la Tienda</a></li>
+            <li><a href="#terminos-entrega">Entrega, descargas y recuperación</a></li>
+            <li><a href="#terminos-licencia">Licencia y propiedad intelectual</a></li>
+            <li><a href="#terminos-reembolsos">Cancelación, reembolsos e incidencias</a></li>
+            <li><a href="#terminos-facturacion">Facturación</a></li>
+            <li><a href="#terminos-cambios">Privacidad, cambios y ley aplicable</a></li>
+          </ol>
+        </nav>
+      </details>
+    </aside>
+
+    <article aria-label="Términos de uso y compra" class="privacy-document">
+
+      <section aria-labelledby="terminos-operador">
+        <h2 tabindex="-1" id="terminos-operador">1. Quién opera el portal</h2>
+        <p>{{ operator.nombre_comercial|default:'Método Productivo' }} y su Tienda son operados por {% if operator.nombre_legal %}{{ operator.nombre_legal }}{% else %}<span class="pending">[nombre legal del proveedor]</span>{% endif %}, con domicilio en {% if operator.domicilio %}{{ operator.domicilio }}{% else %}<span class="pending">[domicilio físico]</span>{% endif %}. Para consultas, aclaraciones o reclamaciones, escribe a <span class="pending">[correo de atención]</span> o llama al <span class="pending">[teléfono]</span>.</p>
+      </section>
+
+      <section aria-labelledby="terminos-uso">
+        <h2 tabindex="-1" id="terminos-uso">2. Uso del portal</h2>
+        <p>{{ operator.nombre_comercial|default:'Método Productivo' }} ofrece contenidos, calculadoras y recursos para ayudarte a entender las finanzas y la operación de tu negocio. Los resultados son orientativos y dependen de los datos y supuestos que uses. No sustituyen la asesoría profesional, no son una oferta de financiamiento ni garantizan la aprobación de un crédito o un resultado económico. Esto no limita nuestra obligación de entregar lo ofrecido.</p>
+        <p>Usa el portal y sus recursos de forma lícita. No intentes acceder a compras ajenas, eludir los controles de descarga ni compartir enlaces privados de acceso.</p>
+      </section>
+
+      <section aria-labelledby="terminos-gratuitos">
+        <h2 tabindex="-1" id="terminos-gratuitos">3. Check PyME y recursos gratuitos</h2>
+        <p>Check PyME es gratuito y no requiere una cuenta. Al completar el diagnóstico y el formulario correspondiente, podrás descargar el informe en el mismo recorrido. Guarda una copia: al salir, no podrás recuperar el informe desde el portal.</p>
+        <p>Si solicitas la plantilla gratuita de flujo de caja a 13 semanas, te enviaremos por correo un enlace válido durante <span>72 horas</span> desde su emisión, con hasta <span>tres accesos autorizados</span>. Abrir el enlace no consume un acceso. Al confirmar la descarga, se consume un acceso cuando el servidor autoriza la entrega. Esto no garantiza que hayas guardado el archivo. No necesitas aceptar publicidad para recibir el informe ni la plantilla.</p>
+      </section>
+
+      <section aria-labelledby="terminos-tienda">
+        <h2 tabindex="-1" id="terminos-tienda">4. Compras en la Tienda</h2>
+        <div class="legal-summary">
+          <p><strong>En resumen:</strong> pago único en pesos mexicanos (MXN), sin suscripción ni renovación automática. Recibes por correo un enlace para descargar tu producto.</p>
+        </div>
+        <p>En la Tienda de {{ operator.nombre_comercial|default:'Método Productivo' }} puedes comprar productos digitales. La ficha de cada producto indica qué incluye, en qué formato se entrega y qué necesitas para usarlo. Antes de pagar podrás revisar el producto, el importe total en pesos mexicanos, incluidos los impuestos y cargos aplicables, y las formas de pago disponibles.</p>
+        <p>Compras sin crear una cuenta y haces un solo pago, sin suscripción ni renovación automática. Stripe procesa el pago. Revisa que el correo que ingresas sea correcto y que tengas acceso a él: ahí recibirás el enlace de descarga.</p>
+        <p>Antes de pagar verás un aviso con estos términos. Al confirmar la compra, aceptas la versión vigente en ese momento; conservamos la versión y la fecha de tu aceptación.</p>
+      </section>
+
+      <section aria-labelledby="terminos-entrega">
+        <h2 tabindex="-1" id="terminos-entrega">5. Entrega, descargas y recuperación</h2>
+        <p>Una vez confirmado el pago, te enviaremos por correo un enlace para descargar la versión que compraste. El acceso estará disponible durante 14 días (336 horas) desde el pago efectivo, con un máximo de <span>tres descargas completadas</span> por pedido. Abrir el enlace no consume una descarga.</p>
+        <p><strong>Qué es una descarga completada.</strong> Una descarga se considera completada cuando el servidor registra la transferencia íntegra del archivo. Esto no confirma que lo hayas guardado en tu dispositivo. Si la transferencia se interrumpe antes de completarse, no cuenta.</p>
+        <p>Si no encuentras el correo, usa Recuperar compras con la dirección que ingresaste al pagar. La recuperación solo está disponible mientras quede vigencia y al menos una descarga. Un enlace nuevo no reinicia el plazo ni repone descargas.</p>
+        <p>Si el pago aparece en revisión, no vuelvas a pagar. Si no recibes el acceso o falla la entrega, contáctanos con tu referencia de compra, incluso si el enlace ya venció.</p>
+      </section>
+
+      <section aria-labelledby="terminos-licencia">
+        <h2 tabindex="-1" id="terminos-licencia">6. Licencia y propiedad intelectual</h2>
+        <p>La compra te permite usar el archivo de forma personal o para el trabajo interno de tu negocio. Puedes conservar y respaldar tu copia, pero no revenderla, redistribuirla, publicarla ni sublicenciarla. El vencimiento del enlace no afecta el uso de la copia que ya descargaste. La compra no transfiere derechos de propiedad intelectual ni incluye versiones futuras, salvo que la ficha indique lo contrario.</p>
+        <p>Los contenidos del portal (artículos, videos, calculadoras, textos y diseño) están protegidos por derechos de autor. Puedes compartir sus enlaces; para reproducirlos o usarlos con fines comerciales, solicita autorización por escrito.</p>
+      </section>
+
+      <section aria-labelledby="terminos-reembolsos">
+        <h2 tabindex="-1" id="terminos-reembolsos">7. Cancelación, reembolsos e incidencias</h2>
+        <div class="legal-summary">
+          <p><strong>En resumen:</strong> puedes pedir la devolución de tu pago si aún no completaste ninguna descarga. Si hay un problema con tu pedido, puedes reclamar siempre, aunque ya hayas descargado.</p>
+        </div>
+        <h3>Por cambio de opinión</h3>
+        <p>Puedes solicitar la devolución de tu pago dentro de <span class="pending">[plazo por definir]</span>, siempre que no hayas completado ninguna descarga del producto, es decir, que tus tres descargas estén disponibles (3 de 3). Si ya completaste una, esta devolución por cambio de opinión no aplica. Abrir el enlace o iniciar una descarga que no se completó no cuenta.</p>
+        <h3>Por problemas con el pedido</h3>
+        <p>Si detectas un cobro duplicado, no recibes el producto, el archivo no funciona conforme a lo anunciado o recibes un producto distinto, puedes presentar una reclamación aunque ya hayas descargado el archivo o haya vencido el enlace. Según el caso, podrás solicitar corrección, reposición, devolución o bonificación conforme a la ley.</p>
+        <p>La regla de 3 de 3 no limita estos derechos ni los que la Ley Federal de Protección al Consumidor te reconozca en tu caso.</p>
+        <h3>Cómo solicitarlo</h3>
+        <p>Escribe a <span class="pending">[correo de atención]</span> con tu referencia de compra y el motivo de la solicitud. No envíes datos de tu tarjeta. Responderemos en <span class="pending">[plazo de respuesta, en días hábiles]</span>. Cuando proceda una devolución, se realizará por el mismo medio de pago, salvo que aceptes otro, en un plazo de <span class="pending">[plazo de devolución, en días hábiles]</span>. También puedes acudir a Profeco cuando corresponda.</p>
+      </section>
+
+      <section aria-labelledby="terminos-facturacion">
+        <h2 tabindex="-1" id="terminos-facturacion">8. Facturación</h2>
+        <p>Si necesitas CFDI, solicítalo en <span class="pending">[canal de facturación]</span> con tu referencia de compra y los datos fiscales requeridos, a más tardar <span class="pending">[plazo límite para solicitarlo]</span>. El CFDI se emite manualmente por separado. El comprobante de pago no sustituye a la factura.</p>
+      </section>
+
+      <section aria-labelledby="terminos-cambios">
+        <h2 tabindex="-1" id="terminos-cambios">9. Privacidad, cambios y ley aplicable</h2>
+        <p>Consulta el <a href="{% url 'privacy' %}">Aviso de Privacidad</a> para conocer cómo tratamos tus datos personales y cómo ejercer tus derechos. Recibir comunicaciones comerciales es opcional y no es requisito para usar los recursos gratuitos ni para comprar.</p>
+        <p>Cada compra se rige por la versión de los términos que aceptaste al pagar. Los cambios posteriores no reducen los derechos que ya adquiriste; publicaremos cada nueva versión en esta página con su número y fecha.</p>
+        <p>Se aplica la legislación mexicana, incluida la Ley Federal de Protección al Consumidor cuando corresponda. Para controversias, puedes acudir a Profeco; <span class="pending">[tribunales competentes, por definir]</span>.</p>
+      </section>
+    </article>
+  </div>
+  {% endwith %}
+  <div class="privacy-return">
+    <a class="tool-action tool-action-secondary" href="{% url 'home' %}">Ir al inicio</a>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'terms.js' %}" defer></script>{% endblock %}

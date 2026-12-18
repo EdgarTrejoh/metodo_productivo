@@ -1,0 +1,21 @@
+/* El marco documental y el índice conservan la geometría de PU-10. */
+.terms-main .privacy-document h3 {
+  font:700 1.05rem/1.12 var(--portal-font);
+  letter-spacing:normal;
+  color:var(--navy);
+  margin:20px 0 8px;
+}
+.terms-main .legal-summary {
+  background:#e6f8f3;
+  border-left:3px solid var(--green);
+  padding:14px 16px;
+  margin:0 0 16px;
+}
+.terms-main .privacy-document .legal-summary p {
+  margin:0;
+  color:#075d4a;
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .terms-main .privacy-return .tool-action {transition:none}
+}

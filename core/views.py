@@ -85,8 +85,8 @@ PAGES = {
 
 def section(request, page):
     context = PAGES[page]
-    if page == 'privacy' and settings.DJANGO_ENV == 'local':
-        return render(request, 'privacy.html', {'page': context})
+    if page in ('privacy', 'terms') and settings.DJANGO_ENV == 'local':
+        return render(request, f'{page}.html', {'page': context})
     extra = {}
     if page == 'resources':
         extra = {
