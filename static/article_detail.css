@@ -15,28 +15,46 @@
 .article-main .breadcrumb ol {flex-wrap:wrap; overflow-wrap:anywhere}
 .article-main .breadcrumb li {min-width:0; align-items:normal}
 .article-main .breadcrumb li span {min-width:0}
-.article-main .article-detail {max-width:960px; margin:0 auto; padding:0 28px 44px; overflow-wrap:anywhere}
+.article-main .article-detail {--gutter:28px; max-width:none; margin:0; padding:0 0 44px; overflow-wrap:anywhere}
 .article-main :is(h1,h2,h3) {font-family:inherit; line-height:1.12; margin:0; letter-spacing:normal}
 :where(.article-main) p {margin:0}
-.article-main :is(.article-header,.article-body,.article-cta,.article-related-video,.article-return) {
+/* Los dos contenedores calculan 72ch con la misma fuente y peso. */
+.article-main .article-column {
+  width:calc(100% - 2 * var(--gutter));
   max-width:72ch;
   margin-inline:auto;
+  font-size:1.05rem;
+  font-weight:400;
 }
 .article-main .editorial-preview-notice {
+  width:calc(100% - 2 * var(--gutter));
   max-width:72ch;
-  margin:18px auto 0;
+  margin:18px auto;
   padding:14px 16px;
   background:#f5f0e5;
   border-left:3px solid var(--amber);
   border-radius:0;
   color:#654b20;
 }
-.article-main .article-header {padding:32px 0 28px; border:0}
-.article-header .eyebrow {font-weight:700; letter-spacing:.09em; margin-bottom:10px}
-.article-main .article-header h1 {font-size:clamp(2rem,5vw,3.4rem); line-height:1.08; letter-spacing:-.04em; margin:12px 0 20px}
-.article-main .article-summary {font-size:clamp(1.08rem,2vw,1.28rem); color:#43566a; line-height:1.65}
-.article-main .article-header time {display:block; color:#526677; font-size:.88rem; font-weight:400; margin-top:20px}
-.article-main .article-featured-image {max-width:900px; margin:0 auto 36px}
+.article-main .article-header {
+  padding:64px 0 68px;
+  margin-bottom:32px;
+  border:0;
+  background:var(--navy);
+  color:#fff;
+}
+.article-header .eyebrow {font-weight:700; letter-spacing:.09em; color:#9cebdd; margin-bottom:10px}
+.article-main .article-header h1 {
+  font-size:clamp(2.45rem,4vw,3.65rem);
+  font-weight:700;
+  color:#fff;
+  line-height:1.08;
+  letter-spacing:-.045em;
+  margin:12px 0 18px;
+}
+.article-main .article-summary {font-size:1.05rem; color:#dbe9f1; line-height:1.65}
+.article-main .article-header time {display:block; color:#9cebdd; font-size:.88rem; font-weight:400; margin-top:20px}
+.article-main .article-featured-image {width:calc(100% - 2 * var(--gutter)); max-width:900px; margin:0 auto 36px}
 .article-main .article-featured-image img {display:block; width:100%; height:auto; max-height:none; border-radius:5px; border:1px solid var(--border)}
 .article-main .article-featured-image figcaption {font-size:.84rem; color:#526677; padding:10px 0; margin:0}
 
@@ -123,10 +141,14 @@
 .article-main .video-card-copy a {font-weight:700; font-size:1rem}
 .article-main .article-return {margin-block:28px 0; font-weight:700}
 
+@media (max-width:1050px) {
+  .article-main .article-header {padding:48px 0}
+}
 @media (max-width:760px) {
   .article-shell {padding-inline:16px}
-  .article-main .article-detail {padding:0 16px 30px}
-  .article-main .article-header {padding:24px 0 22px}
+  .article-main .article-detail {--gutter:16px; padding-bottom:30px}
+  .article-main .article-header {padding:36px 0 42px; margin-bottom:20px}
+  .article-main .article-header h1 {font-size:clamp(2.2rem,8vw,3rem)}
   .article-main .article-cta {padding:20px}
   .article-main .tool-action {width:100%}
 }

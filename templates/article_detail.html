@@ -22,12 +22,14 @@
     <p class="editorial-preview-notice">Vista previa editorial · Solo para personal autorizado. Guarda los cambios antes de revisar esta vista.</p>
   {% endif %}
   <header class="article-header">
-    <p class="eyebrow">{{ article.get_category_display }} · Contenidos</p>
-    <h1>{{ article.title }}</h1>
-    <p class="article-summary">{{ article.summary }}</p>
-    {% if article.published_at %}
-      <time datetime="{{ article.published_at|date:'Y-m-d' }}">Publicado el {{ article.published_at|date:'j' }} de {{ article.published_at|date:'F'|lower }} de {{ article.published_at|date:'Y' }}</time>
-    {% endif %}
+    <div class="article-column">
+      <p class="eyebrow">{{ article.get_category_display }} · Contenidos</p>
+      <h1>{{ article.title }}</h1>
+      <p class="article-summary">{{ article.summary }}</p>
+      {% if article.published_at %}
+        <time datetime="{{ article.published_at|date:'Y-m-d' }}">Publicado el {{ article.published_at|date:'j' }} de {{ article.published_at|date:'F'|lower }} de {{ article.published_at|date:'Y' }}</time>
+      {% endif %}
+    </div>
   </header>
   {% if article.featured_image %}
     <figure class="article-featured-image">
@@ -35,30 +37,32 @@
       {% if article.featured_image.description %}<figcaption>{{ article.featured_image.description }}</figcaption>{% endif %}
     </figure>
   {% endif %}
-  <div class="article-body">{{ article.body|article_tables }}</div>
+  <div class="article-column">
+    <div class="article-body">{{ article.body|article_tables }}</div>
 
-  <aside class="article-cta" aria-label="Aplicación relacionada">
-    {% if article.cta_target == 'break_even' %}
-      <p>Calcula cuántas ventas necesitas para cubrir tus costos, bajo tus propios supuestos.</p>
-    {% elif article.cta_target == 'tools' %}
-      <p>Prueba herramientas prácticas para ordenar los números de tu negocio.</p>
-    {% elif article.cta_target == 'resources' %}
-      <p>Explora recursos para aplicar esta lectura en tu negocio.</p>
-    {% elif article.cta_target == 'entry' %}
-      <p>Haz una lectura rápida de las prácticas de tu empresa con el Check PyME.</p>
+    <aside class="article-cta" aria-label="Aplicación relacionada">
+      {% if article.cta_target == 'break_even' %}
+        <p>Calcula cuántas ventas necesitas para cubrir tus costos, bajo tus propios supuestos.</p>
+      {% elif article.cta_target == 'tools' %}
+        <p>Prueba herramientas prácticas para ordenar los números de tu negocio.</p>
+      {% elif article.cta_target == 'resources' %}
+        <p>Explora recursos para aplicar esta lectura en tu negocio.</p>
+      {% elif article.cta_target == 'entry' %}
+        <p>Haz una lectura rápida de las prácticas de tu empresa con el Check PyME.</p>
+      {% endif %}
+      <a class="tool-action tool-action-primary" href="{% url article.cta_target %}">
+        {% if article.cta_target == 'tools' %}Explorar herramientas{% elif article.cta_target == 'resources' %}Explorar recursos{% else %}{{ article.get_cta_target_display }}{% endif %} <span aria-hidden="true">→</span>
+      </a>
+    </aside>
+
+    {% if video %}
+      <section class="article-related-video" aria-labelledby="article-video-title">
+        <h2 id="article-video-title">Video relacionado</h2>
+        {% include 'includes/video_card.html' with video=video %}
+      </section>
     {% endif %}
-    <a class="tool-action tool-action-primary" href="{% url article.cta_target %}">
-      {% if article.cta_target == 'tools' %}Explorar herramientas{% elif article.cta_target == 'resources' %}Explorar recursos{% else %}{{ article.get_cta_target_display }}{% endif %} <span aria-hidden="true">→</span>
-    </a>
-  </aside>
-
-  {% if video %}
-    <section class="article-related-video" aria-labelledby="article-video-title">
-      <h2 id="article-video-title">Video relacionado</h2>
-      {% include 'includes/video_card.html' with video=video %}
-    </section>
-  {% endif %}
-  <p class="article-return"><a href="{% url 'blog' %}">← Volver a Contenidos</a></p>
+    <p class="article-return"><a href="{% url 'blog' %}">← Volver a Contenidos</a></p>
+  </div>
 </article>
 {% endblock %}
 {% block extra_scripts %}{% if video %}<script src="{% static 'video_embed.js' %}" defer></script>{% endif %}{% endblock %}

@@ -17,6 +17,8 @@
 
 ## Matriz de homologación visual
 
+**Criterio transversal de aceptación desde el 18-dic-2026.** Además de la fidelidad al prototipo individual, comparar la jerarquía, los colores, la tipografía, los espaciados, la alineación y la adaptación móvil con las pantallas aceptadas de la misma familia. Documentar el propósito funcional de cada excepción. Se aplica a las siguientes intervenciones sin reabrir cierres previos.
+
 | Alcance | Implementación y aceptación del promotor | Seguimiento |
 |---|---|---|
 | HV-01 · PU-01 · Home V04-E | **E1 · Implementada y aceptada definitivamente el 14-dic-2026** | Cerrada por visto bueno expreso del promotor |
@@ -33,7 +35,7 @@
 | HV-08.04 · TI-04 · Estado del pedido V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Cierre visual aceptado por el promotor](#evidencia-de-hv-0804). [Transición local acreditada posteriormente por el promotor](#evidencia-operativa-de-uat-03-y-decisión-sobre-ti-03) |
 | HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
 | HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
-| HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) |
+| HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) · [HV-09-A01 aceptado y cerrado el 18-dic-2026](#hv-09-a01) |
 | HV-10 · PU-08 · Catálogo de videos V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Evidencia de PU-08](#evidencia-de-hv-10). UAT-05 abierta |
 | PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 10 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
 | Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-10 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
@@ -751,3 +753,22 @@ Capturas vigentes del catálogo local · [1365 × 900](../qa_artifacts/hv10-vide
 | Un video | [1365x900](../qa_artifacts/hv10-video-one-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-one-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-one-369x545-full.png) |
 | Primera de dos páginas | [1365x900](../qa_artifacts/hv10-video-first-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-first-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-first-369x545-full.png) |
 | Última de dos páginas | [1365x900](../qa_artifacts/hv10-video-last-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-last-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-last-369x545-full.png) |
+
+### HV-09-A01
+
+El 18-dic-2026, tras el [cierre de HV-10](https://github.com/EdgarTrejoh/metodo_productivo/actions/runs/50330706935) en `f405659605c87e988556102500bea4ac5b0fab7a` con CI satisfactoria, se ajustó localmente el encabezado y la alineación de PU-07. El promotor otorgó el **VoBo definitivo y cierre de HV-09-A01 el 18-dic-2026**.
+
+El promotor aceptó el hero institucional, la alineación de la columna editorial, las 9/9 verificaciones de consistencia visual y las 9/9 de alineación, las seis capturas adicionales, las diferencias y limitaciones documentadas y el criterio transversal de consistencia entre pantallas de una misma familia. Se conservan las evidencias sin repetir pruebas locales ni duplicar resultados de HV-09.
+
+El ajuste corresponde a PU-07 y conserva su aceptación funcional. El portal público mantiene 9/11, la tienda digital 6/6 y la homologación general 15/25 (60 %). UAT-05 permanece abierta para las diez pantallas restantes y los elementos complementarios.
+
+El fondo azul ocupa todo el ancho. La categoría y la fecha usan menta claro. A diferencia de los títulos fijos de los catálogos, el título editorial dinámico aparece completo en blanco en un solo h1. La columna centrada usa la misma referencia de 72ch en ambos contenedores para evitar que el tamaño o el peso de cada bloque cambien sus bordes. La imagen destacada conserva su límite independiente de 900 px.
+
+Chrome comparó estilos calculados con Contenidos y Catálogo de videos en 1365×900, 390×844, 369×545 y anchos de 760, 761, 850, 851, 1050 y 1051 px a 900 px de alto. Coincidieron colores, tipografía del título y espaciado vertical del hero en las nueve resoluciones. Coincidieron los bordes de encabezado, cuerpo, CTA, video cuando existe y regreso. Sin desbordamiento horizontal. Contraste mínimo del texto del hero de 9,21 a 1. Foco visible por teclado en las acciones a 1051 px.
+
+Se consultó el [artículo local publicado](http://127.0.0.1:8777/blog/articulo-sintetico-integracion/) con fecha. La variante editorial sin fecha, con título de 180 caracteres, resumen de 360 y video, se renderizó directamente en memoria sin base de datos. Esta comprobación visual conserva la acreditación anterior de permisos y reproducción con sus limitaciones. Las evidencias originales de HV-09 permanecen separadas.
+
+| Caso | Escritorio | Móvil | Compacto |
+|---|---|---|---|
+| Publicado | [1365 × 900](../qa_artifacts/hv09-a01-local-1365x900.png) | [390 × 844](../qa_artifacts/hv09-a01-local-390x844.png) | [369 × 545](../qa_artifacts/hv09-a01-local-369x545.png) |
+| Vista previa en memoria | [1365 × 900](../qa_artifacts/hv09-a01-preview-1365x900.png) | [390 × 844](../qa_artifacts/hv09-a01-preview-390x844.png) | [369 × 545](../qa_artifacts/hv09-a01-preview-369x545.png) |
