@@ -34,8 +34,9 @@
 | HV-08.05 · TI-05 · Acceso y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación visual y funcional de TI-05](#evidencia-de-hv-0805) |
 | HV-08.06 · TI-06 · Recuperación de compras V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de TI-06](#evidencia-de-hv-0806) |
 | HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) |
-| PU-08, PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 11 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-09 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
+| HV-10 · PU-08 · Catálogo de videos V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Evidencia de PU-08](#evidencia-de-hv-10). UAT-05 abierta |
+| PU-10, PU-11, CH-01–CH-05 y RE-01–RE-03 | 10 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-10 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -713,4 +714,40 @@ El [artículo de integración](http://127.0.0.1:8777/blog/articulo-sintetico-int
 
 **Pruebas focalizadas.** Pasaron 12 pruebas Django en SQLite en memoria sobre publicación, permisos de vista previa, SEO público y privado, saneamiento, tablas, imágenes, CTA y selección de video. La vista previa autorizada conserva el aviso, `noindex,nofollow` y la ausencia de canonical y Open Graph. Se conserva la diferencia vigente de selección del video entre la vista previa y la publicación pública.
 
-Con el cierre de HV-09, el portal público suma **8/11 pantallas aceptadas** y la tienda digital conserva **6/6 pantallas consolidadas**. La homologación general alcanza **14/25 pantallas aceptadas (56 %)**. UAT-05 permanece abierta para las 11 restantes y los elementos complementarios. Se mantiene la decisión sobre UAT-03. PU-08 espera autorización expresa del promotor.
+Con el cierre de HV-09, el portal público suma **8/11 pantallas aceptadas** y la tienda digital conserva **6/6 pantallas consolidadas**. La homologación general alcanza **14/25 pantallas aceptadas (56 %)**. UAT-05 permanece abierta para las 11 restantes y los elementos complementarios. Se mantiene la decisión sobre UAT-03. PU-08 quedó entonces pendiente de autorización.
+
+### Referencia visual de HV-10
+
+El 15-dic-2026 el promotor aprobó el diseño Catálogo de videos V03-E (PU-08) y sus precisiones técnicas. La referencia efectiva fue el adjunto `MP_VideoCatalog_V03-E.html`, citado en la solicitud sin el sufijo -E. SHA-256 `ea2a70837a4600e8171bf57981994f9b86f8632fb6912643986158386501e10d`. Base de integración `3f676f6472485c5b3417a0dba9c522b7117c16ab`.
+
+### Evidencia de HV-10
+
+El 18-dic-2026 el promotor otorgó el VoBo definitivo al Catálogo de videos V03-E y al ajuste del hero institucional. Aceptó las 54 comparaciones (44 idénticas y diez diferencias justificadas), las 9/9 pruebas Django, las 42/42 comparaciones de conservación, las 9/9 del encabezado, las 18 capturas y las limitaciones documentadas, incluida la reproducción remota sin acreditar. Se conservan las evidencias sin repetir pruebas.
+
+El portal público suma **9/11**, la tienda **6/6** y la homologación general **15/25 (60 %)**. UAT-05 sigue abierta para diez pantallas y los elementos complementarios. Se mantienen los cierres de HV-08 y HV-09 y la decisión sobre UAT-03.
+
+#### Ajuste autorizado del encabezado · 15-dic-2026
+
+El promotor autorizó sustituir el encabezado claro de V03-E por el hero institucional de Contenidos únicamente en PU-08. Sobre el fondo azul, «CONTENIDOS · VIDEOS» precede a un único h1 con «Ideas para aprender» en blanco y «y poner en práctica.» en menta. La descripción es «Finanzas, negocios, datos y tecnología en formato audiovisual.».
+
+Chrome confirmó la coincidencia píxel a píxel del hero en las nueve resoluciones de referencia indicadas abajo. Se igualaron los textos de Contenidos en memoria para la comparación. La posición y dimensiones coincidieron sin desbordamiento horizontal. Esta validación se limita al encabezado y se registra por separado. Se conserva la evidencia anterior sin repetir ni sumar pruebas. Ajuste aceptado junto con HV-10.
+
+Capturas vigentes del catálogo local · [1365 × 900](../qa_artifacts/hv10-video-hero-1365x900-full.png) · [390 × 844](../qa_artifacts/hv10-video-hero-390x844-full.png) · [369 × 545](../qa_artifacts/hv10-video-hero-369x545-full.png)
+
+#### Evidencia previa al ajuste del encabezado
+
+[Catálogo local](http://127.0.0.1:8777/blog/videos/). Resultados de la implementación anterior al ajuste del hero.
+
+- Chrome en 1365×900, 390×844, 369×545 y anchos de 760, 761, 850, 851, 1050 y 1051 px con altura de 900 px. Catálogo local con dos videos y seis variantes de Django en memoria. Tres, dos y una columna según el ancho, sin desbordamiento horizontal. Enlaces alineados por fila. Inter y logotipo locales.
+- Se comparó el área principal con la referencia sin simulaciones, igualando la posición de inicio bajo la cabecera, la tipografía local y el contenido dinámico de tarjetas y contadores. Se usó el proveedor real y el aviso «Al reproducir, se carga contenido de YouTube». De 54 comparaciones, 44 coincidieron píxel a píxel. Las diez diferencias se limitaron al texto de reproducción a 1051 y 1365 px en los cinco casos con tarjetas. Al unificar ese texto en un solo nodo en memoria coincidieron las diez. Se conserva el span de la tarjeta compartida.
+- 9/9 pruebas Django aprobadas en SQLite en memoria, cinco nuevas y cuatro de compatibilidad. Se comprobaron exclusiones, orden, totales de 0, 1, 12 y 15, rangos 1–12 y 13–15, parámetros inválidos y fuera de rango, título de 180 y descripción de 1000 caracteres sin cortes, incluidos términos sin espacios.
+- Chrome verificó navegación GET de ida y vuelta, identificadores únicos, aviso asociado, teclado, foco, hover y movimiento reducido. Cero solicitudes externas previas. Dos activaciones independientes en youtube-nocookie.com, iframe 16:9 sin aviso superpuesto en las nueve resoluciones y enlace externo sin JavaScript. Las solicitudes externas se interceptaron. La reproducción remota real queda sin acreditar.
+- 42/42 comparaciones de conservación coincidentes en las catorce pantallas aceptadas a las tres resoluciones principales. Se usaron escenarios aislados y recursos de la base, incluida la tarjeta anterior en Contenidos y Detalle de artículo. Ambos mantienen h3 y el reproductor vigente. Se conservaron las publicaciones operativas.
+
+| Estado | Escritorio | Móvil | Móvil compacto |
+|---|---|---|---|
+| Catálogo local | [1365x900](../qa_artifacts/hv10-video-live-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-live-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-live-369x545-full.png) |
+| Sin publicaciones | [1365x900](../qa_artifacts/hv10-video-empty-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-empty-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-empty-369x545-full.png) |
+| Un video | [1365x900](../qa_artifacts/hv10-video-one-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-one-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-one-369x545-full.png) |
+| Primera de dos páginas | [1365x900](../qa_artifacts/hv10-video-first-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-first-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-first-369x545-full.png) |
+| Última de dos páginas | [1365x900](../qa_artifacts/hv10-video-last-1365x900-full.png) | [390x844](../qa_artifacts/hv10-video-last-390x844-full.png) | [369x545](../qa_artifacts/hv10-video-last-369x545-full.png) |

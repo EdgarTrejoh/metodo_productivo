@@ -1,17 +1,55 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Videos publicados · Método Productivo{% endblock %}
-{% block main_class %}interior-main blog-main{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'video_catalog.css' %}">{% endblock %}
+{% block main_class %}interior-main video-catalog{% endblock %}
 {% block content %}
-  {% include 'includes/breadcrumb.html' with parent_label='Contenidos' parent_url='blog' current='Videos' %}
-  <header class="blog-intro"><p class="eyebrow">Contenidos</p><h1>Videos publicados</h1><p class="interior-lead">Explora el catálogo completo de videos. YouTube se carga solo cuando eliges reproducir.</p></header>
-  {% if videos %}
-  <div class="video-grid">{% for video in videos %}{% include 'includes/video_card.html' with video=video %}{% endfor %}</div>
-  {% if videos.has_other_pages %}<nav class="pagination" aria-label="Páginas de videos">
-    {% if videos.has_previous %}<a href="?pagina={{ videos.previous_page_number }}">← Anterior</a>{% endif %}
-    <span>Página {{ videos.number }} de {{ videos.paginator.num_pages }}</span>
-    {% if videos.has_next %}<a href="?pagina={{ videos.next_page_number }}">Siguiente →</a>{% endif %}
-  </nav>{% endif %}
-  {% else %}<p class="content-empty">Todavía no hay videos publicados.</p>{% endif %}
+  <div class="catalog-shell">
+    {% include 'includes/breadcrumb.html' with parent_label='Contenidos' parent_url='blog' current='Videos' %}
+  </div>
+  <header class="catalog-intro">
+    <p class="eyebrow">CONTENIDOS · VIDEOS</p>
+    <h1>Ideas para aprender <span>y poner en práctica.</span></h1>
+    <p class="interior-lead">Finanzas, negocios, datos y tecnología en formato audiovisual.</p>
+  </header>
+
+  <div class="catalog-shell catalog-body">
+    {% if videos %}
+      <p class="count">
+        {% if videos.paginator.num_pages > 1 %}
+          Mostrando {{ videos.start_index }}–{{ videos.end_index }} de {{ videos.paginator.count }} videos
+        {% elif videos.paginator.count == 1 %}
+          1 video
+        {% else %}
+          {{ videos.paginator.count }} videos
+        {% endif %}
+      </p>
+      <div class="video-grid">
+        {% for video in videos %}
+          {% include 'includes/video_card.html' with video=video catalog=True only %}
+        {% endfor %}
+      </div>
+      {% if videos.has_other_pages %}
+        <nav class="pagination" aria-label="Páginas de videos">
+          {% if videos.has_previous %}
+            <a class="pg pg-prev" rel="prev" href="?pagina={{ videos.previous_page_number }}">← Anterior</a>
+          {% else %}
+            <span class="pg pg-prev off" aria-hidden="true">← Anterior</span>
+          {% endif %}
+          <span class="info">Página {{ videos.number }} de {{ videos.paginator.num_pages }}</span>
+          {% if videos.has_next %}
+            <a class="pg pg-next" rel="next" href="?pagina={{ videos.next_page_number }}">Siguiente →</a>
+          {% else %}
+            <span class="pg pg-next off" aria-hidden="true">Siguiente →</span>
+          {% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <div class="content-empty">
+        <p>Todavía no hay videos publicados.</p>
+        <a class="tool-action tool-action-secondary" href="{% url 'blog' %}">Ver artículos en Contenidos</a>
+      </div>
+    {% endif %}
+  </div>
 {% endblock %}
-{% block extra_scripts %}<script src="{% static 'video_embed.js' %}" defer></script>{% endblock %}
+{% block extra_scripts %}{% if videos %}<script src="{% static 'video_embed.js' %}" defer></script>{% endif %}{% endblock %}
