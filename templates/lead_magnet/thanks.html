@@ -1,18 +1,83 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Solicitud recibida | Método Productivo{% endblock %}
-{% block main_class %}interior-main lead-magnet-main{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'lead_magnet_thanks.css' %}">{% endblock %}
+{% block main_class %}interior-main resource-thanks{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with parent_label='Recursos' parent_url='resources' current='Solicitud recibida' %}
-<section class="lead-magnet-confirmation" aria-labelledby="page-title">
-  <p class="eyebrow">Mapa de Caja PyME</p><h1 id="page-title">Solicitud recibida</h1>
-  {% if claim.email_status == 'sent' %}
-    <p role="status">El backend de correo de este entorno aceptó el mensaje de prueba. Revisa el buzón de pruebas local para abrir tu enlace privado. Esto no confirma entrega a un correo real.</p>
-  {% else %}
-    <p role="alert">No pudimos enviar el correo de prueba. Tu solicitud quedó guardada y no se ha entregado el enlace.</p>
-    {% if blocked %}<p>El archivo privado ya no está disponible. No es posible reintentar ahora.</p>
-    {% elif limited %}<p>Hubo demasiados reintentos recientes. Intenta más tarde.</p>
-    {% else %}<form method="post">{% csrf_token %}<button type="submit">Reintentar envío</button></form>{% endif %}
-  {% endif %}
-  <p>Si deseas una primera lectura de prácticas de gestión empresarial, puedes <a href="{% url 'entry' %}">conocer el Check PyME</a>.</p>
+<div class="thanks-shell">
+  {% include 'includes/breadcrumb.html' with parent_label='Recursos' parent_url='resources' current='Solicitud recibida' %}
+</div>
+<section class="thanks-hero" aria-labelledby="page-title">
+  <p class="eyebrow">Recurso gratuito · Mapa de Caja PyME</p>
+  <h1 id="page-title">Solicitud <span>recibida</span></h1>
+  <p class="interior-lead">Consulta el estado del envío de tu enlace privado.</p>
 </section>
+
+<div class="thanks-shell thanks-grid">
+  <section class="state-card{% if claim.email_status != 'sent' %} is-amber{% endif %}" aria-labelledby="state-title">
+    {% if claim.email_status == 'sent' %}
+      <p class="eyebrow">Correo de prueba aceptado</p>
+      <h2 id="state-title">Revisa el buzón de pruebas</h2>
+      <div class="state-message" role="status">El servicio de correo de este entorno aceptó el mensaje de prueba. Revisa el buzón de pruebas local para abrir tu enlace privado. Esto no confirma entrega a un correo real.</div>
+    {% elif claim.email_status == 'failed' %}
+      <p class="eyebrow">{% if blocked %}Reintento no disponible{% elif limited %}Límite de reintentos{% else %}Incidencia de correo{% endif %}</p>
+      <h2 id="state-title">No pudimos enviar el correo de prueba</h2>
+      <div class="state-message" role="alert">Tu solicitud quedó guardada, pero no se ha entregado el enlace.</div>
+      {% if blocked %}
+        <p class="detail">El archivo privado ya no está disponible. No es posible reintentar ahora.</p>
+      {% elif limited %}
+        <p class="detail">Hubo demasiados reintentos recientes. Intenta más tarde.</p>
+      {% else %}
+        <p class="detail">Si se autoriza el reintento, se emitirá un enlace nuevo y el anterior dejará de funcionar.</p>
+        <form method="post">
+          {% csrf_token %}
+          <button class="tool-action tool-action-primary" type="submit">Reintentar envío</button>
+        </form>
+      {% endif %}
+    {% else %}
+      <p class="eyebrow">Correo de prueba</p>
+      <h2 id="state-title">Envío pendiente de confirmación</h2>
+      <div class="state-message" role="status">Tu solicitud quedó registrada, pero todavía no tenemos confirmación del envío del correo.</div>
+    {% endif %}
+    <div class="state-actions">
+      {% if claim.email_status == 'sent' %}
+        <a class="tool-action tool-action-secondary" href="{% url 'lead_magnet_resource' %}">Solicitar con otro correo</a>
+      {% endif %}
+      <a class="tool-action tool-action-secondary" href="{% url 'contact' %}">Escribir a soporte</a>
+      <a class="tool-action tool-action-secondary" href="{% url 'resources' %}">Volver a Recursos</a>
+    </div>
+  </section>
+
+  <aside class="aside-card" aria-label="Sobre el recurso">
+    <p class="eyebrow">Mapa de Caja PyME</p>
+    <h2>Tu siguiente paso</h2>
+    {% if claim.email_status == 'sent' %}
+      <p>Cuando recibas el enlace privado en el buzón de pruebas, podrás abrirlo y confirmar la descarga de la plantilla Excel.</p>
+    {% elif claim.email_status == 'failed' %}
+      {% if blocked %}
+        <p>Consulta Recursos más adelante. Mientras el archivo no esté disponible, no se puede reintentar el envío.</p>
+      {% elif limited %}
+        <p>Espera antes de realizar otra solicitud. El servidor controla los límites de reintento.</p>
+      {% else %}
+        <p>Solicita un reintento de envío. El servidor verificará si es posible emitir un enlace nuevo.</p>
+      {% endif %}
+    {% else %}
+      <p>Revisa el buzón de pruebas más adelante. Si necesitas ayuda, escribe a soporte.</p>
+    {% endif %}
+    <hr>
+    <p>El enlace privado tiene una vigencia de tres días desde su emisión y permite hasta tres accesos autorizados. Abrirlo no consume un acceso. Confirmar la descarga autoriza una entrega y consume un acceso.</p>
+    {% if claim.email_status == 'sent' %}
+      <hr>
+      <h3>Si no llega el correo</h3>
+      <ul>
+        <li>Revisa el buzón de pruebas local. Este entorno no acredita recepción en un correo real.</li>
+        <li>Si necesitas corregir el correo, solicita la plantilla de nuevo desde la página del recurso.</li>
+        <li>Si el problema continúa, <a href="{% url 'contact' %}">escríbenos a soporte</a>.</li>
+      </ul>
+    {% endif %}
+    <hr>
+    <p>Si deseas una primera lectura de prácticas de gestión empresarial, puedes <a href="{% url 'entry' %}">conocer el Check PyME</a>.</p>
+  </aside>
+</div>
 {% endblock %}

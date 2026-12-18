@@ -1,0 +1,96 @@
+/* HV-11.02 · Confirmación de solicitud */
+.site-main.resource-thanks {
+  --amber:#9a723c;
+  --mint: #68dec7;
+  --border: #cbd8da;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 64px;
+  background: #f6f7f5;
+  font-family: var(--portal-font);
+}
+body:has(.resource-thanks) .site-nav a[aria-current="location"] {text-decoration:none; box-shadow:inset 0 -3px 0 var(--green)}
+.thanks-shell {max-width:1240px; margin:0 auto; padding:0 28px}
+.resource-thanks .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.resource-thanks :is(h1,h2,h3) {font-family:inherit; font-weight:700; line-height:1.12}
+:where(.resource-thanks) p {margin:0}
+
+.thanks-hero {
+  background:var(--navy);
+  color:#fff;
+  padding:64px max(28px,calc((100% - 1184px)/2)) 68px;
+}
+.thanks-hero .eyebrow {font-weight:700; letter-spacing:.09em; color:#9cebdd; margin-bottom:10px}
+.thanks-hero h1 {
+  color:#fff;
+  max-width:850px;
+  font-size:clamp(2.45rem,4vw,3.65rem);
+  letter-spacing:-.045em;
+  line-height:1.08;
+  margin:12px 0 18px;
+}
+.thanks-hero h1 span {display:block; color:var(--mint)}
+.thanks-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+.resource-thanks .breadcrumb ol {flex-wrap:wrap; overflow-wrap:anywhere}
+.resource-thanks .breadcrumb li {min-width:0; align-items:normal}
+
+.thanks-grid {
+  display:grid;
+  max-width:1060px;
+  padding-top:30px;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+}
+.resource-thanks .tool-action {
+  width:100%;
+  min-height:46px;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+  cursor:pointer;
+  transition:background .16s;
+}
+.resource-thanks .tool-action-primary {background:var(--green); color:#052b25; border:1px solid transparent}
+.resource-thanks .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+.resource-thanks .state-card, .resource-thanks .aside-card {background:#fff; border:1px solid var(--border); border-radius:5px; padding:28px; min-width:0; overflow-wrap:anywhere}
+.resource-thanks .state-card {border-top:3px solid var(--green)}
+.resource-thanks .state-card.is-amber {border-top-color:var(--amber)}
+.resource-thanks .state-card h2, .resource-thanks .aside-card h2 {font-size:1.45rem; font-weight:700; letter-spacing:-.02em; margin:0 0 14px}
+.resource-thanks .state-card p, .resource-thanks .aside-card p {color:#43566a}
+
+.resource-thanks .state-card .eyebrow,
+.resource-thanks .aside-card .eyebrow {font-weight:700; letter-spacing:.09em; margin-bottom:10px}
+.resource-thanks .aside-card .eyebrow {color:#075d4a}
+.resource-thanks .state-message {
+  background:#e6f8f3;
+  border-left:3px solid var(--green);
+  padding:16px;
+  margin:15px 0;
+  color:#075d4a;
+}
+.resource-thanks .is-amber .state-message {background:#f5f0e5; border-color:var(--amber); color:#654b20}
+.resource-thanks .detail {margin:0 0 6px}
+.resource-thanks .state-card form {margin-top:20px}
+.resource-thanks .state-actions {display:flex; flex-direction:column; gap:12px; margin-top:20px}
+.resource-thanks .aside-card hr {border:0; border-top:1px solid var(--border); margin:18px 0}
+.resource-thanks .aside-card h3 {font-size:1.05rem; letter-spacing:normal; margin:0 0 8px}
+.resource-thanks .aside-card ul {padding-left:20px; margin:0; color:#43566a}
+.resource-thanks .aside-card li+li {margin-top:6px}
+
+@media (max-width:1050px) {
+  .thanks-hero {padding:48px 28px}
+}
+@media (max-width:850px) {
+  .thanks-grid {grid-template-columns:1fr}
+  .resource-thanks :is(.state-card,.aside-card) {padding:22px}
+}
+@media (max-width:760px) {
+  .thanks-shell {padding-inline:16px}
+  .thanks-hero {padding:36px 18px 42px}
+  .thanks-hero h1 {font-size:clamp(2.2rem,8vw,3rem)}
+  .thanks-grid {padding-top:20px}
+  .resource-thanks :is(.state-card,.aside-card) {padding:20px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .resource-thanks .tool-action {transition:none}
+}

@@ -38,8 +38,9 @@
 | HV-09 · PU-07 · Detalle de artículo V03-E | **E1 · Implementada y aceptada definitivamente el 15-dic-2026** | [Aceptación de PU-07](#evidencia-de-hv-09) · [HV-09-A01 aceptado y cerrado el 18-dic-2026](#hv-09-a01) |
 | HV-10 · PU-08 · Catálogo de videos V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Evidencia de PU-08](#evidencia-de-hv-10). UAT-05 abierta |
 | HV-11.01 · RE-01 · Mapa de Caja PyME V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-01](#evidencia-de-hv-1101). UAT-05 abierta |
-| PU-10, PU-11, CH-01–CH-05 y RE-02–RE-03 | 9 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
-| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-11.01 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
+| HV-11.02 · RE-02 · Confirmación de solicitud V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-02](#evidencia-de-hv-1102). UAT-05 abierta |
+| PU-10, PU-11, CH-01–CH-05 y RE-03 | 8 pantallas restantes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-11.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
 
@@ -797,3 +798,32 @@ Portal público **9/11**, tienda digital **6/6**, flujo de recursos **1/3** y ho
 | No disponible | [1365x900](../qa_artifacts/hv11-01-unavailable-1365x900.png) | [390x844](../qa_artifacts/hv11-01-unavailable-390x844.png) | [369x545](../qa_artifacts/hv11-01-unavailable-369x545.png) |
 | Errores y consentimiento marcado | [1365x900](../qa_artifacts/hv11-01-errors-1365x900.png) | [390x844](../qa_artifacts/hv11-01-errors-390x844.png) | [369x545](../qa_artifacts/hv11-01-errors-369x545.png) |
 | Límite de solicitudes | [1365x900](../qa_artifacts/hv11-01-limited-1365x900.png) | [390x844](../qa_artifacts/hv11-01-limited-390x844.png) | [369x545](../qa_artifacts/hv11-01-limited-369x545.png) |
+
+### Referencia visual de HV-11.02
+
+El 18-dic-2026 el promotor aprobó el diseño Confirmación de solicitud V03-E (RE-02) y las precisiones técnicas. Prototipo `MP_LeadMagnetThanks_V03-E.html` con SHA-256 `65726bcfc0de5264a2c6a99d8d99cac5aeff657a5d8caf6600b08516fcc5fb50`. Base `482a6936149ca7267201235d18fed6bdcc8ceebc`.
+
+### Evidencia de HV-11.02
+
+[Confirmación local](http://127.0.0.1:8777/recursos/mapa-de-caja-pyme/gracias/). Si falta la solicitud en sesión o no existe, Django redirige a [RE-01](http://127.0.0.1:8777/recursos/mapa-de-caja-pyme/). El 18-dic-2026 el promotor otorgó el **VoBo definitivo y cierre de HV-11.02 · RE-02** en desarrollo.
+
+El promotor aceptó la implementación y su consistencia con RE-01, las 45/45 comparaciones visuales (36 del prototipo y nueve de PENDING), las 9/9 pruebas Django, las 48/48 comparaciones de conservación, la matriz de estados y acciones, la validación CSRF con y sin JavaScript y la conservación de las reglas de reintento, vigencia, accesos y consentimiento comercial. Aceptó las quince capturas y las diferencias y limitaciones documentadas. Las pruebas aisladas no acreditan la recepción efectiva del correo operativo. Se conservaron las evidencias sin repetir pruebas locales.
+
+Portal público **9/11**, tienda digital **6/6**, flujo de recursos **2/3** y homologación general **17/25 (68 %)**. UAT-05 permanece abierta para las ocho pantallas restantes y los elementos complementarios. D-06 sigue pendiente. Se mantienen todos los cierres anteriores.
+
+Todos los estados ofrecen soporte, regreso a Recursos y Check PyME opcional. Los indicadores de bloqueo y límite pertenecen a la respuesta del reintento. El formulario solo aparece ante un fallo sin esos indicadores. El servidor vuelve a verificar la disponibilidad y los límites al recibir el POST.
+
+| Estado y HTTP | Acción específica | Escritorio | Móvil | Compacto |
+|---|---|---|---|---|
+| SENT · 200 | Solicitar con otro correo | [1365x900](../qa_artifacts/hv11-02-sent-1365x900.png) | [390x844](../qa_artifacts/hv11-02-sent-390x844.png) | [369x545](../qa_artifacts/hv11-02-sent-369x545.png) |
+| FAILED · 200 | Reintentar envío mediante POST | [1365x900](../qa_artifacts/hv11-02-failed-1365x900.png) | [390x844](../qa_artifacts/hv11-02-failed-390x844.png) | [369x545](../qa_artifacts/hv11-02-failed-369x545.png) |
+| FAILED con blocked · 503 | Sin reintento | [1365x900](../qa_artifacts/hv11-02-blocked-1365x900.png) | [390x844](../qa_artifacts/hv11-02-blocked-390x844.png) | [369x545](../qa_artifacts/hv11-02-blocked-369x545.png) |
+| FAILED con limited · 429 | Sin reintento | [1365x900](../qa_artifacts/hv11-02-limited-1365x900.png) | [390x844](../qa_artifacts/hv11-02-limited-390x844.png) | [369x545](../qa_artifacts/hv11-02-limited-369x545.png) |
+| PENDING · 200 | Sin reintento | [1365x900](../qa_artifacts/hv11-02-pending-1365x900.png) | [390x844](../qa_artifacts/hv11-02-pending-390x844.png) | [369x545](../qa_artifacts/hv11-02-pending-369x545.png) |
+
+- Chrome en 1365×900, 390×844, 369×545 y anchos de 760, 761, 850, 851, 1050 y 1051 px con altura de 900 px. Se comprobaron los estilos del hero con RE-01 y las dimensiones de cuadrícula y tarjetas con Recuperación de compras. Se adoptaron Inter local, espaciado de RE-01 y «recibida» en menta dentro del único h1. Sin desbordamiento horizontal ni solicitudes externas. Teclado, foco, hover y movimiento reducido comprobados.
+- En la región de tarjetas coincidieron píxel a píxel 36/36 comparaciones de los cuatro escenarios del prototipo tras normalizar tipografía, posición de inicio y textos autorizados. El reintento se explica en condicional y la orientación distingue apertura, autorización de entrega y consumo de cuota. PENDING carecía de ejemplo propio en el HTML. Se verificó por separado en nueve resoluciones contra el patrón ámbar con texto neutral y sin formulario. Coincidieron 9/9. Se retiraron controles, políticas y scripts de simulación.
+- 48/48 comparaciones de conservación en las 16 pantallas aceptadas a las tres resoluciones principales. Se contrastaron recursos locales y los de la base con HTML aislado de las mismas plantillas sin cambios.
+- 9/9 pruebas Django de `leads.test_thanks_presentation` con SQLite en memoria, sin migraciones. Se verificaron sesiones ausentes y sin coincidencia, acciones, privacidad, noindex,nofollow, HTTP 503 y 429, rechazo sin CSRF y ausencia de emisión adicional ante POST en SENT o PENDING. En ambos casos de consentimiento se comprobó que el reintento autorizado desactiva la solicitud sintética anterior, cambia el enlace, conserva la decisión comercial, inicia 72 horas con contador en cero, actualiza la sesión y redirige a RE-02.
+- Con JavaScript habilitado y deshabilitado, Chrome envió el POST tradicional con Origin local y política same-origin. Se interceptó la navegación y se procesaron cuerpo, cookie y origen mediante el cliente Django con CSRF activo y sesión sintética. HTTP 302 hacia RE-02 con CSRF válido y 403 sin cookie CSRF. El enlace para cambiar de correo abrió RE-01 mediante GET sin parámetros, con formulario limpio y consentimiento desmarcado. Sin JavaScript adicional.
+- Las pruebas utilizaron datos aislados y simularon servicios de correo, disponibilidad y límites. La comprobación de Chrome simuló también la emisión y terminó en la redirección. La validación cubre la presentación y el contrato de reintento en desarrollo. No acredita recepción de correo real ni autoriza textos productivos. No se generaron correos operativos ni se modificaron solicitudes, enlaces reales o el Excel.
