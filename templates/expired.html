@@ -1,1 +1,46 @@
-{% extends 'base.html' %}{% block content %}<h1>{% if stale %}Este formulario pertenece a un Check anterior{% else %}Este recorrido ya no está disponible{% endif %}</h1>{% if stale %}<p>Este formulario ya no puede usarse. Continúa el Check que tienes abierto en la otra pestaña o inicia uno nuevo.</p>{% else %}<p>Para obtener otro informe, inicia un nuevo Check y vuelve a dejar tus datos.</p>{% endif %}<a class="button" href="{% url 'entry' %}">Ir al Check PyME</a>{% endblock %}
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{% if stale %}Este formulario pertenece a un Check anterior{% else %}Tu Check ya no está disponible{% endif %} · Check PyME | Método Productivo{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'check_expired.css' %}">{% endblock %}
+{% block main_class %}interior-main check-expired{% endblock %}
+{% block content %}
+<div class="state-path">
+  {% include 'includes/breadcrumb.html' with parent_label='Check PyME' parent_url='entry' current=stale|yesno:'Formulario anterior,Recorrido no disponible' %}
+</div>
+<section class="state-head" aria-labelledby="state-title">
+  <div class="state-shell">
+    <p class="eyebrow">Check PyME</p>
+    <h1 id="state-title">
+      {% if stale %}
+        Este formulario pertenece a <span class="accent">un Check anterior</span>
+      {% else %}
+        Tu Check <span class="accent">ya no está disponible</span>
+      {% endif %}
+    </h1>
+  </div>
+</section>
+<div class="state-shell">
+  <section class="state-card" aria-labelledby="next-title">
+    <h2 class="sr-only" id="next-title">Qué puedes hacer</h2>
+    {% if stale %}
+      <p class="lead">Este formulario ya no puede usarse.</p>
+      <p>Si tienes otra pestaña con el Check abierto, continúa ahí. Si no, puedes iniciar uno nuevo.</p>
+      <div class="notice"><strong>Tu avance:</strong> <span>Este formulario no modifica el Check que tienes activo.</span></div>
+    {% else %}
+      <p class="lead">Tu recorrido ya no está disponible.</p>
+      <p>El contexto vence tras 30 minutos de inactividad y también puede cerrarse al salir o iniciar otro Check. Para obtener otro informe, repite el Check y deja tus datos.</p>
+      <div class="notice"><strong>Recuerda:</strong> <span>Si descargaste tu informe PDF, conserva ese archivo. Los informes anteriores no se recuperan desde el portal.</span></div>
+    {% endif %}
+    <div class="state-actions{% if stale %} stale{% endif %}">
+      <a class="tool-action tool-action-primary" href="{% url 'entry' %}">Ir al Check PyME →</a>
+      <div class="home-action">
+        {% if stale %}
+          <p class="home-warning" id="home-warning"><strong>Importante:</strong> Ir al inicio o a otra sección del portal (excepto Privacidad y Check PyME) cierra tu Check activo en todas las pestañas. Iniciar otro Check también reemplaza el actual.</p>
+        {% endif %}
+        <a class="home-link" href="{% url 'home' %}"{% if stale %} aria-describedby="home-warning"{% endif %}>Ir al inicio</a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
