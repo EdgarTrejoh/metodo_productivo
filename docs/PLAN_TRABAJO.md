@@ -45,7 +45,8 @@
 | CH-01 · Entrada de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-01](#evidencia-de-ch-01). UAT-05 abierta |
 | CH-02 · Cuestionario de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-02](#evidencia-de-ch-02) |
 | CH-03 · Captura de datos y consentimientos V05-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-03](#evidencia-de-ch-03) |
-| CH-04–CH-05 | 2 pantallas pendientes | CH-04 espera su prototipo expresamente aprobado por el promotor |
+| CH-04 · Resultado e informe V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-04](#evidencia-de-ch-04) |
+| CH-05 | Homologación pendiente | Sin iniciar hasta recibir el prototipo expresamente aprobado por el promotor |
 | Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-12.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
@@ -963,3 +964,21 @@ CH03-A01 a A09 cubren encabezado compacto, acento menta, ruta, campos, privacida
 **CH-03 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local de CH03-A01 a A09, CD-28 y CD-29, la coincidencia literal con D-06 y la documentación de la discrepancia de versionado. Aceptó las 63 verificaciones de presentación, 66 comprobaciones de conservación y 41 pruebas Django finales. Se conservan las 21 capturas y ambos resultados de pruebas. No se modificaron los mecanismos de persistencia, registros históricos, modelos ni migraciones.
 
 Avance acumulado **23/25 (92 %)** y Check PyME **3/5 (60 %)**. UAT-05 abierta para CH-04, CH-05 y los elementos complementarios. Se mantienen D-06, staging y preparación comercial pendientes y el Escenario A del 18-ene-2027. Sin autorización de publicación ni comunicaciones comerciales.
+
+### Evidencia de CH-04
+
+El promotor aprobó el diseño `MP_CheckResult_V04-E.html`. SHA-256 verificado `9ef3bb966ebbf4a8dcc2edf561a6d795a3264e4b4dbb60cefe633abf6fdb1f9d`. Base `eb9d5b0cd6d02b47d23903c4082cc8d9ce149586`, CI #85 satisfactoria para esa base.
+
+CH04-A01 a A03 separan título y empresa, representan la puntuación persistida mediante anillo con alternativa textual y priorizan el PDF. A04 a A06 conservan las ocho dimensiones, listas de fortalezas y brechas y las tres acciones con sus entregables en orden. A07 a A10 mantienen la orientación según registro efectivo, la salida progresiva con devolución del foco, la adaptación móvil y los contratos Django. No se trasladaron estados ficticios de fallo, cierre ni vencimiento. Se conservan las versiones registradas por el motor.
+
+**Comparación en Chrome.** Gestión en desarrollo, baja visibilidad, gestión controlada sin brechas, ausencia de fortalezas y nombre largo en 1365×900, 390×844, 369×545 y anchos 760, 761, 850, 851, 1050 y 1051 a 900 px de altura. Se comparó desde la ruta hasta el final de la tarjeta de salida, con Inter local y sin controles ni leyendas de laboratorio. Coincidieron 45/45 geometrías. El primer recorte dio 28/45 imágenes idénticas y 17 diferencias de una fila de píxeles en el límite inferior. Al dar a la referencia el mismo espacio posterior al documento para no cortar ese borde coincidieron 45/45 imágenes. Se cuentan una sola vez. También se comprobaron cero puntos y un nombre de 180 caracteres con marcado escapado, sin desbordamiento. Conservación de 23 pantallas en tres tamaños frente a la base, 69/69. Evidencia en 23 capturas `qa_artifacts/ch04-*.png`.
+
+**Pruebas.** 44/44 Django focalizadas en SQLite en memoria, incluidos 0, 6, 7, 11, 12 y 16 puntos, hallazgos únicos, empates, catálogo, reintento del PDF sin duplicar diagnóstico ni registrar descarga completada, orientación idempotente con un evento e independencia comercial. CSRF inválido devuelve 403, formulario anterior 409 y contexto inválido, vencido o revocado 410 con la plantilla existente. Sin sesión, la ruta local respondió 410.
+
+En Chrome se usaron datos sintéticos y un transporte HTTP temporal en bucle local hacia el cliente Django aislado con CSRF. La primera interceptación de red canceló la descarga y se descartó como evidencia. Mediante HTTP, tanto con JavaScript como sin él, se verificaron GET del PDF 200, privacidad en otra pestaña sin alterar el contexto, orientación 302 a resultado y salida 302 a entrada. Se cotejaron 21 elementos del PDF descargado con el caso de desarrollo, incluidas puntuaciones, dimensiones, hallazgos, acciones, entregables y versiones. Muestra en [PDF provisional](../qa_artifacts/ch04-dev-provisional.pdf). Se corrigió la prioridad CSS de hidden al abrir la confirmación. Se verificaron teclado, foco, Escape, cancelación, confirmación, movimiento reducido y POST directo sin JavaScript. No hubo contactos reales.
+
+**Dependencias abiertas.** [D-01](decisiones/D-01_PDF_CHECK.md) mantiene pendientes identidad y logotipo, fecha de emisión, texto de las ocho respuestas, versión de plantilla, trazabilidad de los textos originales, diseño ejecutivo e impresión y retiro de identificadores de prueba. [D-07](decisiones/D-07_OPERACION_ORIENTACION.md) requiere responsable, horario, objetivo de primera respuesta y acreditación de notificación y seguimiento. La prueba aislada no acredita atención pública, entrega de correo ni aceptación del PDF definitivo.
+
+**CH-04 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local de los diez ajustes CH04-A01 a CH04-A10. Aceptó las 45 comparaciones definitivas, las 69 comprobaciones de conservación y las 44 pruebas Django focalizadas. Se preservan el resultado inicial, la justificación del recorte, las 23 capturas y el PDF sintético. Sin cambios al motor de diagnóstico, catálogo, puntuación, persistencia, modelos ni migraciones. El PDF definitivo y la habilitación pública de orientación siguen pendientes.
+
+Avance acumulado **24/25 (96 %)** y Check PyME **4/5 (80 %)**. UAT-05 permanece abierta para CH-05 y los entregables complementarios. Continúan pendientes D-01, D-06, D-07, infraestructura, staging y preparación comercial. Se conserva el Escenario A del 18-ene-2027 con portal público, Admin y Tienda comercial desde el primer día, sin autorización de publicación.

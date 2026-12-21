@@ -1,1 +1,131 @@
-{% extends 'base.html' %}{% block content %}<p class="eyebrow">Tu informe · {{ d.contact.company }}</p><h1>{{ d.result.score }} / 100</h1><h2>{{ d.result.level }}</h2><p>{{ d.result.raw_score }} de 16 puntos. La puntuación mide prácticas declaradas; no elimina brechas ni acredita solvencia.</p><table><caption>Las ocho dimensiones</caption><thead><tr><th>Dimensión</th><th>Puntos</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.dimension }}</td><td>{{ row.score }} / 2</td></tr>{% endfor %}</tbody></table><section><h2>Fortalezas</h2>{% for name in strengths %}<p>{{ name }}</p>{% empty %}<p>Todavía no se identifican fortalezas consolidadas.</p>{% endfor %}<h2>Brechas</h2>{% for name in gaps %}<p>{{ name }}</p>{% empty %}<p>No se identifican brechas en las prácticas evaluadas. Esto no implica ausencia de riesgos.</p>{% endfor %}</section><h2>Tres acciones para 30 días</h2>{% for a in d.result.actions %}<article><h3>{{ forloop.counter }}. {{ a.dimension }}</h3><p>{{ a.action }}</p><p><strong>Entregable sugerido:</strong> {{ a.completion_evidence }}</p></article>{% endfor %}<p>No inventes registros faltantes. No calcules participaciones si el total es cero.</p><a class="button" href="{% url 'pdf' %}" download>Descargar informe PDF</a><p>Si la descarga falla, usa el mismo botón para reintentar. Guarda tu archivo antes de salir.</p>{% if oriented %}<p role="status">Tu solicitud de orientación quedó registrada en la prueba local. No se ha enviado un correo.</p>{% else %}<form method="post" action="{% url 'orient' %}">{% csrf_token %}<input type="hidden" name="execution" value="{{ d.execution }}"><p>Puedes registrar una solicitud de orientación sobre este diagnóstico. En esta prueba no se enviará una notificación ni se garantiza contacto. Usaremos los datos capturados. No te suscribe a comunicaciones comerciales.</p><button>Confirmar solicitud de orientación</button></form>{% endif %}<form method="post" action="{% url 'exit' %}">{% csrf_token %}<input type="hidden" name="execution" value="{{ d.execution }}"><p>Al salir ya no podrás recuperar este informe.</p><button class="secondary">Salir del diagnóstico</button></form>{% endblock %}
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Tu diagnóstico empresarial · Check PyME | Método Productivo{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'check_result.css' %}">{% endblock %}
+{% block main_class %}interior-main check-result{% endblock %}
+{% block content %}
+<div class="result-path">
+  {% include 'includes/breadcrumb.html' with parent_label='Check PyME' parent_url='entry' current='Resultado' %}
+</div>
+<section class="result-head" aria-labelledby="page-title">
+  <div class="result-shell hero-grid">
+    <div class="hero-text">
+      <p class="eyebrow">Check PyME · Tu informe</p>
+      <h1 id="page-title">Tu <span class="mint">diagnóstico empresarial</span></h1>
+      <p class="company">{{ d.contact.company }}</p>
+      <p>Mide prácticas que tú declaraste; no es una calificación crediticia ni acredita solvencia.</p>
+    </div>
+    <div class="hero-score">
+      <div class="score-summary">
+        <div class="score-ring" role="img" aria-label="Puntuación: {{ d.result.score }} / 100">
+          <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <circle cx="60" cy="60" r="49" class="ring-track"/>
+            {% if d.result.score %}
+              <circle cx="60" cy="60" r="49" pathLength="100" stroke-dasharray="{{ d.result.score }} 100" class="ring-value" transform="rotate(-90 60 60)"/>
+            {% endif %}
+          </svg>
+          <div class="score">{{ d.result.score }}<small>de 100</small></div>
+        </div>
+        <div class="score-info">
+          <p class="level">{{ d.result.level }}</p>
+          <p id="raw">{{ d.result.raw_score }} de 16 puntos</p>
+        </div>
+      </div>
+      <ol class="scale" aria-label="Niveles del Check, puntuación original sobre 16">
+        <li{% if d.result.level == 'Baja visibilidad' %} aria-current="true"{% endif %}><span class="bar"></span>Baja visibilidad<span class="rng">0 a 6 puntos</span></li>
+        <li{% if d.result.level == 'Gestión en desarrollo' %} aria-current="true"{% endif %}><span class="bar"></span>Gestión en desarrollo<span class="rng">7 a 11 puntos</span></li>
+        <li{% if d.result.level == 'Gestión controlada' %} aria-current="true"{% endif %}><span class="bar"></span>Gestión controlada<span class="rng">12 a 16 puntos</span></li>
+      </ol>
+      <p class="note">Rangos de la puntuación original (0–16).</p>
+    </div>
+    <div class="hero-pdf">
+      <a href="{% url 'pdf' %}" download class="tool-action tool-action-primary">Descargar informe PDF ↓</a>
+      <p class="note">Guarda tu PDF antes de salir del diagnóstico o de que venza el contexto: después no podrás recuperar este informe. Si falla, usa el mismo botón para reintentar. <a href="{% url 'privacy' %}?desde=check" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a></p>
+    </div>
+  </div>
+</section>
+<div class="result-shell">
+  <section class="card" aria-labelledby="dim-h">
+    <h2 id="dim-h">Las ocho dimensiones</h2>
+    <table class="dim" aria-labelledby="dim-h">
+      <thead><tr><th scope="col">Dimensión</th><th scope="col">Avance</th><th scope="col">Puntos</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row">{{ row.dimension }}</th>
+            <td><div class="segments" aria-hidden="true"><span{% if row.score >= 1 %} class="filled"{% endif %}></span><span{% if row.score == 2 %} class="filled"{% endif %}></span></div></td>
+            <td>{{ row.score }} / 2</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <div class="grid2">
+    <section class="card strengths" aria-labelledby="fort-h">
+      <h2 id="fort-h">Principales fortalezas</h2>
+      {% if strengths %}
+        <ul>{% for name in strengths %}<li>{{ name }}</li>{% endfor %}</ul>
+      {% else %}
+        <p>No se identifican fortalezas consolidadas.</p>
+      {% endif %}
+    </section>
+    <section class="card gaps" aria-labelledby="gap-h">
+      <h2 id="gap-h">Principales brechas</h2>
+      {% if gaps %}
+        <ul>{% for name in gaps %}<li>{{ name }}</li>{% endfor %}</ul>
+      {% else %}
+        <p>No se identifican brechas en las prácticas evaluadas; esto no implica ausencia de riesgos.</p>
+      {% endif %}
+    </section>
+  </div>
+  <p class="hl-note">Aquí se muestran hasta dos por lista; el detalle de cada dimensión está en la tabla.</p>
+  <section class="card" aria-labelledby="act-h">
+    <h2 id="act-h">Tu plan para los próximos 30 días</h2>
+    <div class="action-list">
+      {% for a in d.result.actions %}
+        <article class="action">
+          <span class="action-num" aria-hidden="true">{{ forloop.counter }}</span>
+          <div>
+            <h3><span class="sr-only">Acción {{ forloop.counter }}. </span>{{ a.dimension }}</h3>
+            <p>{{ a.action }}</p>
+            <p class="deliverable"><strong>Entregable sugerido: </strong>{{ a.completion_evidence }}</p>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+    <p class="notice">No inventes registros faltantes. No calcules participaciones si el total es cero.</p>
+  </section>
+  <section class="card" aria-labelledby="ori-h">
+    <h2 id="ori-h">Solicitar orientación</h2>
+    {% if oriented %}
+      <div class="ok-box" role="status"><strong>Tu solicitud de orientación quedó registrada.</strong> No se ha enviado un correo ni se garantiza contacto.</div>
+    {% else %}
+      <p class="section-intro">Si deseas conversar sobre tu diagnóstico, puedes registrar una solicitud.</p>
+      <form method="post" action="{% url 'orient' %}">
+        {% csrf_token %}
+        <input type="hidden" name="execution" value="{{ d.execution }}">
+        <p>Solicito que me contacten sobre este diagnóstico usando los datos que ya proporcioné. Esta solicitud no me suscribe a comunicaciones comerciales.</p>
+        <button type="submit" class="tool-action tool-action-secondary">Confirmar solicitud de orientación</button>
+      </form>
+    {% endif %}
+  </section>
+  <section class="card exit" aria-labelledby="exit-h">
+    <h2 id="exit-h">Salir del diagnóstico</h2>
+    <p>Al salir, se cierra el contexto activo y no podrás recuperar este informe desde el portal.</p>
+    <form id="exit" method="post" action="{% url 'exit' %}">
+      {% csrf_token %}
+      <input type="hidden" name="execution" value="{{ d.execution }}">
+      <button id="exit-btn" type="submit" class="tool-action tool-action-secondary">Salir del diagnóstico</button>
+      <div id="confirm" class="confirm" role="group" aria-labelledby="confirm-q" hidden>
+        <p id="confirm-q"><strong>¿Ya guardaste tu informe PDF?</strong> Al salir no podrás recuperar este informe.</p>
+        <div class="row">
+          <button id="exit-no" type="button" class="tool-action tool-action-secondary">Cancelar</button>
+          <button id="exit-yes" type="submit" class="tool-action tool-action-danger">Sí, salir del diagnóstico</button>
+        </div>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'check_result.js' %}" defer></script>{% endblock %}
