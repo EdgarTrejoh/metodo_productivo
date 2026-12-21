@@ -1,0 +1,90 @@
+/* CH-03 · Captura V05-E */
+.site-main.check-data {
+  --err:#a52828;
+  --field:#6f8896;
+  --mint:#68dec7;
+  --border:#cbd8da;
+  max-width:none;
+  margin:0;
+  padding:0 0 64px;
+  background:#f6f7f5;
+  font-family:var(--portal-font);
+}
+.site-nav a[aria-current="location"] {
+  text-decoration:none;
+  box-shadow:inset 0 -3px 0 var(--green);
+}
+.check-data p {margin:0}
+.capture-path {max-width:1240px; margin:auto; padding:0 28px}
+.capture-path .breadcrumb {padding:18px 0 14px; color:#4e6472}
+.capture-path ol {flex-wrap:wrap}
+
+.check-data h1, .check-data h2 {font-family:var(--portal-font); line-height:1.12; letter-spacing:normal; margin:0}
+.check-data .eyebrow {font-weight:700; letter-spacing:.09em}
+.check-data .consent label {font-weight:400}
+.check-data .errorlist {list-style:none; margin:0}
+.check-data .summary:focus {outline:2px solid #7d1d1d; outline-offset:3px}
+.check-data .consent input:focus-visible {outline:3px solid #007a63; outline-offset:3px}
+.check-data .tool-action-primary {font:700 .92rem/1.3 var(--portal-font); border:1px solid transparent; border-radius:5px; background:var(--green); color:#052b25}
+.check-data .tool-action-primary:hover {background:var(--mint); color:#052b25; transform:none}
+.check-data .capture-shell {max-width:1000px; margin:auto; padding:0 28px 16px}
+.check-data .capture-head {background:var(--navy); color:white; padding:20px 0 22px}
+.check-data .capture-head .capture-shell {padding-bottom:0}
+.check-data .capture-head h1 {color:white; font-size:clamp(1.65rem,3.3vw,2.3rem); margin:4px 0 8px; line-height:1.12; letter-spacing:-.025em}
+.check-data .capture-head .capture-accent, .check-data .capture-head .eyebrow {color:var(--mint)}
+.check-data .capture-head .eyebrow {margin-bottom:4px}
+.check-data .capture-head p {max-width:72ch; color:#dbe9f1}
+.check-data .capture-head p:not(.eyebrow) {font-size:.95rem; line-height:1.5}
+.check-data .capture-card {background:white; border:1px solid var(--border); border-top:3px solid var(--green); border-radius:5px; padding:28px; margin-top:20px; min-width:0}
+.check-data .capture-card h2 {font-size:1.3rem; margin-bottom:8px}
+.check-data .hint {font-size:.85rem; color:#526677}
+.check-data .required-hint {margin-bottom:14px}
+.check-data .fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 20px}
+.check-data .field {min-width:0}
+.check-data .field label {display:block; font-size:.94rem; font-weight:700; margin-bottom:4px; color:var(--navy)}
+.check-data .field input {width:100%; max-width:none; min-height:46px; border:1px solid var(--field); border-radius:5px; padding:8px 12px; font:inherit; line-height:1.4; color:var(--ink); background:#fff}
+.check-data .field .hint {margin-top:4px; line-height:1.4}
+.check-data .field input[aria-invalid=true] {border:2px solid var(--err); background:#fffafa}
+.check-data .field input:focus-visible {outline:2px solid #007a63; outline-offset:2px}
+.check-data .privacy {margin-top:18px; padding:14px 16px; background:#f0f7f5; border-left:3px solid var(--green); border-radius:0 5px 5px 0; font-size:.92rem; line-height:1.48; overflow-wrap:anywhere}
+.check-data .privacy h2 {margin-bottom:8px}
+.check-data .privacy-points {display:grid; gap:6px}
+.check-data .privacy-points strong {color:var(--navy)}
+.check-data .privacy a {display:inline-block; margin-top:8px; font-weight:700; text-underline-offset:3px}
+.check-data .consents {margin:16px 0; display:grid; gap:10px}
+.check-data .consent {border:1px solid var(--border); border-radius:5px; padding:12px 14px; min-width:0; overflow-wrap:anywhere}
+.check-data .consent strong {display:block; color:var(--navy); margin-bottom:6px; font-size:.93rem}
+.check-data .consent label {display:flex; align-items:flex-start; gap:10px; cursor:pointer; min-height:44px; font-size:.92rem; line-height:1.48; padding:2px 0}
+.check-data .consent input {flex:none; width:20px; height:20px; accent-color:#007a63; margin:3px 0 0}
+.check-data .consent:has(input:checked) {border-color:#007a63; background:#f0f7f5}
+.check-data .consent:has(input[aria-invalid=true]) {border-color:var(--err); background:#fffafa}
+.check-data .consent-note {margin:0 0 4px; line-height:1.4}
+.check-data .error, .check-data .errorlist, .check-data .summary {color:#7d1d1d; font-size:.88rem; font-weight:600; background:#fbeeee; border-left:3px solid var(--err); border-radius:0 5px 5px 0; padding:8px 10px; line-height:1.4; overflow-wrap:anywhere}
+.check-data .error, .check-data .errorlist {margin-top:6px}
+.check-data .summary {margin-bottom:14px}
+.check-data .actions {display:flex; justify-content:flex-end; margin-top:14px}
+.check-data .actions .tool-action {width:100%; max-width:280px; min-height:46px; padding:10px 14px}
+.check-data .req {font-weight:400; font-size:.85rem; color:#526677}
+
+@media(max-width:760px) {
+  .capture-path {padding:0 16px}
+  .check-data .capture-shell {padding:0 16px 12px}
+  .check-data .capture-head {padding:14px 0 16px}
+  .check-data .capture-card {padding:18px; margin-top:14px}
+  .check-data .fields {grid-template-columns:1fr; gap:12px}
+  .check-data .privacy {padding:12px; margin-top:14px}
+  .check-data .consents {margin:14px 0; gap:10px}
+  .check-data .consent {padding:12px}
+  .check-data .actions .tool-action {max-width:none}
+  .check-data .breadcrumb {padding:12px 0}
+}
+
+@media(max-width:420px) {
+  .check-data .capture-head {padding:12px 0 14px}
+  .check-data .capture-head h1 {font-size:1.65rem}
+  .check-data .capture-card {padding:16px}
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .check-data .tool-action {transition:none}
+}

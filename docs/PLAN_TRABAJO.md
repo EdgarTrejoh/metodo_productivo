@@ -44,7 +44,8 @@
 | HV-12.02 · PU-11 · Términos de uso y compra V03-E | **E1 · Implementada y aceptada en local el 18-dic-2026** | [Evidencia y límites](#evidencia-de-hv-1202). D-06 y requisitos comerciales abiertos |
 | CH-01 · Entrada de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-01](#evidencia-de-ch-01). UAT-05 abierta |
 | CH-02 · Cuestionario de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-02](#evidencia-de-ch-02) |
-| CH-03–CH-05 | 3 pantallas pendientes | CH-03 espera su prototipo expresamente aprobado por el promotor |
+| CH-03 · Captura de datos y consentimientos V05-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-03](#evidencia-de-ch-03) |
+| CH-04–CH-05 | 2 pantallas pendientes | CH-04 espera su prototipo expresamente aprobado por el promotor |
 | Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-12.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
@@ -948,3 +949,17 @@ CH02-A01 a A07 abarcan encabezado azul compacto, número en menta, ajuste móvil
 **CH-02 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local de los siete ajustes CH02-A01 a CH02-A07. Aceptó las 72 comparaciones definitivas, las 63 comprobaciones de conservación y las 35 pruebas Django focalizadas. Se conservan ambos resultados y las 14 capturas. Sin cambios al motor de diagnóstico, banco de preguntas, modelos ni migraciones.
 
 Portal público 11/11, Tienda 6/6, recursos 3/3 y Check PyME **2/5 (40 %)**. Avance acumulado **22/25 (88 %)**. UAT-05 permanece abierta para CH-03 a CH-05 y los elementos complementarios. Siguen pendientes D-06, staging y la preparación comercial. Se mantiene el Escenario A del 18-ene-2027 con portal público, Admin y Tienda comercial desde el primer día.
+
+### Evidencia de CH-03
+
+Diseño aprobado por el promotor. `MP_CheckCapture_V05-E.html`, SHA-256 verificado `262e743fe327cfdbf46c8828c844f56379dfd0ef059d1fa12ff96005b1d4be06`. Base `ca18e5a6cef76aabb18865c714cdf4978d7437ff`, CI #84 satisfactoria para esa base.
+
+CH03-A01 a A09 cubren encabezado compacto, acento menta, ruta, campos, privacidad, decisiones independientes, errores y foco, botón e integración con D-06. CD-28 actualiza solo la etiqueta comercial de CaptureForm, cotejada con D-06 línea 38. CD-29 elimina la leyenda jurídica del formulario. La [discrepancia de versionado](decisiones/D-06_TEXTOS_PRIVACIDAD_CONSENTIMIENTOS.md#trazabilidad-de-consentimientos-del-check-pyme) queda pendiente en la ruta crítica. Sin cambios en persistencia, servicio obligatorio, motor ni sesiones.
+
+**Chrome.** Formulario inicial frente al prototipo con Inter local, sin simulaciones y con origen vertical alineado. Coincidieron 9/9 geometrías e imágenes desde el breadcrumb hasta el final de la tarjeta en 1365×900, 390×844, 369×545 y anchos 760, 761, 850, 851, 1050 y 1051 con alto de 900. En cada tamaño se comprobaron siete variantes (inicial, completo, sin opcionales, vacíos, correo inválido, teléfono inválido y falta de servicio con comercial seleccionado), sin desbordamiento horizontal, con campos de al menos 46 px y movimiento reducido. Las 63 comprobaciones de estado incluyen las nueve vistas iniciales. 21 capturas en `qa_artifacts/ch03-*.png`. Conservación de 22 pantallas en tres tamaños frente a la base, 66/66 con contenido aislado y plantillas previas intactas.
+
+**Contrato.** 41/41 pruebas Django focalizadas finales. Se adaptaron las expectativas del titular con acento y de la leyenda retirada. En la primera ejecución local (40/41), una comprobación nueva de test_capture_privacy_and_independent_consents buscó texto continuo donde el prototipo separa «12 meses» en un span. Se corrigió la aserción para comparar el párrafo HTML completo, incluido el marcado del plazo, sin cambiar el texto esperado ni la plantilla. La repetición satisfactoria corresponde al mismo conjunto de 41 casos. Sin eliminación de casos. En Chrome con y sin JavaScript se verificaron teclado, foco, errores, aviso en otra pestaña sin renovar contexto y POST con CSRF seguido de 302 al resultado, con y sin aceptación comercial. Cliente Django aislado en SQLite en memoria con redirección seguida por el cliente de pruebas. Sin datos operativos ni acreditación de staging.
+
+**CH-03 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local de CH03-A01 a A09, CD-28 y CD-29, la coincidencia literal con D-06 y la documentación de la discrepancia de versionado. Aceptó las 63 verificaciones de presentación, 66 comprobaciones de conservación y 41 pruebas Django finales. Se conservan las 21 capturas y ambos resultados de pruebas. No se modificaron los mecanismos de persistencia, registros históricos, modelos ni migraciones.
+
+Avance acumulado **23/25 (92 %)** y Check PyME **3/5 (60 %)**. UAT-05 abierta para CH-04, CH-05 y los elementos complementarios. Se mantienen D-06, staging y preparación comercial pendientes y el Escenario A del 18-ene-2027. Sin autorización de publicación ni comunicaciones comerciales.

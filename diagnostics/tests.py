@@ -82,12 +82,16 @@ class FlowTests(TestCase):
         self.assertEqual(Diagnostic.objects.count(),0)
     def test_score_hidden(self):
         self.questions();r=self.client.get('/check-pyme/datos/')
-        self.assertContains(r,'Último paso para ver tu informe');self.assertNotContains(r,'Gestión controlada');self.assertNotContains(r,'100 / 100')
+        self.assertContains(r,'<h1 id="page-title">Último paso para <span class="capture-accent">ver tu informe</span></h1>',html=True);self.assertNotContains(r,'Gestión controlada');self.assertNotContains(r,'100 / 100')
     def test_capture_privacy_and_independent_consents(self):
         self.questions();r=self.client.get('/check-pyme/datos/')
         self.assertContains(r,'Completa tus datos de contacto para generar y consultar tu diagnóstico de gestión empresarial.')
         self.assertContains(r,'href="/privacidad/?desde=check" target="_blank" rel="noopener noreferrer"')
-        self.assertContains(r,'Aviso y textos de consentimiento provisionales para pruebas locales')
+        self.assertNotContains(r,'Aviso y textos de consentimiento provisionales para pruebas locales')
+        self.assertNotContains(r,'revisión jurídica')
+        self.assertContains(r,'Quiero recibir comunicaciones comerciales de Método Productivo por correo. Puedo darme de baja después.',count=1)
+        self.assertContains(r,'No necesitas aceptarlo para ver tu informe.')
+        self.assertContains(r, '<p><strong>Conservación prevista:</strong> <span>12 meses</span> desde la finalización del diagnóstico.</p>', html=True)
         self.assertContains(r,'Ver mi informe')
         self.assertContains(r,'name="service"');self.assertContains(r,'name="commercial"')
         self.assertNotContains(r,'type="checkbox" checked')
@@ -102,6 +106,67 @@ class FlowTests(TestCase):
         self.assertEqual(valid.status_code,302)
         self.assertEqual(valid.url,'/check-pyme/resultado/')
         self.assertEqual(Diagnostic.objects.count(),1)
+    def test_capture_limits_and_optional_fields(self):
+        self.questions()
+        response = self.client.get('/check-pyme/datos/')
+        self.assertIn('no-store', response['Cache-Control'])
+        form = response.context['form']
+        for name, limit in [('name', 150), ('email', 254), ('company', 180), ('whatsapp', 20)]:
+            self.assertEqual(form.fields[name].max_length, limit)
+            self.assertEqual(form.fields[name].required, name != 'whatsapp')
+        self.assertTrue(form.fields['service'].required)
+        self.assertFalse(form.fields['commercial'].required)
+        self.assertFalse(form['commercial'].value())
+        self.assertNotContains(response, ' checked')
+        self.assertContains(response, 'name="execution"')
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+
+    def test_capture_errors_keep_values_and_independent_choices(self):
+        self.questions()
+        for field, value in [('name', ''), ('company', ''), ('email', 'invalido'),
+                             ('whatsapp', 'no válido'), ('service', False)]:
+            with self.subTest(field=field):
+                data = dict(DATA, commercial=True)
+                data[field] = value
+                response = self.post_check('/check-pyme/datos/', data)
+                self.assertEqual(response.status_code, 200)
+                form = response.context['form']
+                self.assertEqual(list(form.errors), [field])
+                self.assertContains(response, form.errors[field][0])
+                self.assertContains(response, 'aria-invalid="true"')
+                for key in data:
+                    self.assertEqual(form[key].value(), data[key])
+        self.assertFalse(Diagnostic.objects.exists())
+        self.assertFalse(Consent.objects.exists())
+
+    def test_capture_csrf_and_decisions_by_execution(self):
+        self.client = Client(enforce_csrf_checks=True)
+        for commercial in (False, True):
+            self.client.get('/check-pyme/')
+            token = self.client.cookies['csrftoken'].value
+            self.client.post('/check-pyme/iniciar/', {'csrfmiddlewaretoken': token})
+            for n in range(1, 9):
+                path = f'/check-pyme/pregunta/{n}/'
+                self.assertRedirects(self.client.get('/check-pyme/datos/'), path, fetch_redirect_response=False)
+                self.post_check(path, {'answer': 'e' if n == 8 else '2', 'csrfmiddlewaretoken': token})
+            path = '/check-pyme/datos/'
+            execution = self.client.session['check']['execution']
+            fields = dict(DATA, service='on')
+            if commercial:
+                fields['commercial'] = 'on'
+            else:
+                del fields['commercial']
+            self.assertEqual(self.post_check(path, fields).status_code, 403)
+            self.assertFalse(Consent.objects.filter(execution=execution).exists())
+            response = self.post_check(path, dict(fields, csrfmiddlewaretoken=token))
+            self.assertRedirects(response, '/check-pyme/resultado/', fetch_redirect_response=False)
+            rows = Consent.objects.filter(execution=execution)
+            self.assertEqual(rows.count(), 2)
+            self.assertEqual(dict(rows.values_list('purpose', 'granted')), {'service': True, 'commercial': commercial})
+            self.assertTrue(all(row.created_at and row.text_version for row in rows))
+        self.assertEqual(Diagnostic.objects.count(), 2)
+        self.assertEqual(Consent.objects.count(), 4)
+
     def test_privacy_from_capture_does_not_renew_or_reactivate(self):
         with patch('diagnostics.views.time.time',return_value=10000):self.questions()
         execution=self.client.session['check']['execution']

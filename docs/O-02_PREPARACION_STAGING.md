@@ -86,6 +86,7 @@ Falta acreditar consulta fiable de reservas y transferencias, coordinación conc
 - [ ] Promotor define remitente/proveedor de correo y responsables de incidentes/recuperación; responsable legal aporta datos y canales ARCO para revisión jurídica.
 - [ ] Equipo técnico completa diseño de O-03 para XLSX e imágenes, O-04 para correo y O-07 para abuso entre instancias; ejecutar sus implementaciones solo con autorización propia.
 - [ ] Preparar conjunto aprobado de contenido editorial y producto informativo. No exigir cantidad mínima de artículos, videos ni productos.
+- [ ] Autorizar, implementar y acreditar la [trazabilidad de consentimientos del Check PyME](decisiones/D-06_TEXTOS_PRIVACIDAD_CONSENTIMIENTOS.md#trazabilidad-de-consentimientos-del-check-pyme) antes del uso de datos reales y de la habilitación comercial.
 - [ ] Antes de usar datos reales: C-06–C-08 y D-06/R-05, retención y consentimientos definitivos; no presentar el aviso provisional como vigente.
 - [ ] Antes de publicación: completar H1–H4, pruebas integrales, restauración y aceptación formal. O-01 no cierra esos hitos.
 

@@ -1,49 +1,77 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Datos de contacto del Check PyME | Método Productivo{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'check_capture.css' %}">{% endblock %}
+{% block main_class %}interior-main check-data{% endblock %}
 {% block content %}
-<div class="check-capture">
-  <h1>Último paso para ver tu informe</h1>
-  <p class="check-capture-intro">Completa tus datos de contacto para generar y consultar tu diagnóstico de gestión empresarial.</p>
-
-  <form method="post" class="check-capture-form">
-    {% csrf_token %}
-    <input type="hidden" name="execution" value="{{ execution }}">
-    {{ form.non_field_errors }}
-
-    <div class="check-capture-fields">
-      {% for field in form %}
-        {% if field.name != 'service' and field.name != 'commercial' %}
-          <div class="check-capture-field">
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {{ field }}
-            {{ field.errors }}
-          </div>
-        {% endif %}
-      {% endfor %}
-    </div>
-
-    <aside class="check-capture-privacy" aria-labelledby="check-privacy-title">
-      <h2 id="check-privacy-title">Protección de tus datos</h2>
-      <p>Utilizamos la información que proporcionas para generar tu diagnóstico y atender las solicitudes relacionadas con este servicio. Consulta cómo tratamos tus datos en nuestro aviso de privacidad.</p>
-      <a href="{% url 'privacy' %}?desde=check" target="_blank" rel="noopener noreferrer">Consultar aviso de privacidad integral <span aria-hidden="true">↗</span><span class="sr-only"> (se abre en una pestaña nueva)</span></a>
-      <p class="check-capture-legal-note">Aviso y textos de consentimiento provisionales para pruebas locales; pendientes de revisión jurídica antes de su publicación.</p>
-    </aside>
-
-    <div class="check-capture-consents">
-      <div class="check-capture-consent">
-        <strong>Consentimiento para el servicio — obligatorio</strong>
-        <label for="{{ form.service.id_for_label }}">{{ form.service }}<span>{{ form.service.label }}</span></label>
-        {{ form.service.errors }}
+<div class="capture-path">
+  {% include 'includes/breadcrumb.html' with parent_label='Check PyME' parent_url='entry' current='Datos de contacto' %}
+</div>
+<section class="capture-head" aria-labelledby="page-title">
+  <div class="capture-shell">
+    <p class="eyebrow">Check PyME · Datos de contacto</p>
+    <h1 id="page-title">Último paso para <span class="capture-accent">ver tu informe</span></h1>
+    <p>Completa tus datos de contacto para generar y consultar tu diagnóstico de gestión empresarial.</p>
+  </div>
+</section>
+<div class="capture-shell">
+  <section class="capture-card" aria-labelledby="contact-title">
+    <form method="post" action="{% url 'capture' %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="execution" value="{{ execution }}">
+      <h2 id="contact-title">Datos de contacto</h2>
+      <p class="hint required-hint">* Campos obligatorios</p>
+      {% if form.errors %}
+        <div class="summary" role="alert" tabindex="-1" autofocus>
+          Revisa los campos señalados antes de continuar.
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+      <div class="fields">
+        {% for field in form %}
+          {% if field.name != 'service' and field.name != 'commercial' %}
+            <div class="field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="req" aria-hidden="true">*</span>{% endif %}</label>
+              <input id="{{ field.id_for_label }}" name="{{ field.html_name }}"
+                     type="{% if field.name == 'whatsapp' %}tel{% else %}{{ field.field.widget.input_type }}{% endif %}"
+                     autocomplete="{% if field.name == 'company' %}organization{% elif field.name == 'whatsapp' %}tel{% else %}{{ field.name }}{% endif %}"
+                     maxlength="{{ field.field.max_length }}" value="{{ field.value|default_if_none:'' }}"
+                     {% if field.field.required %}required{% endif %}
+                     {% if field.errors %}aria-invalid="true" aria-describedby="{% if field.name == 'whatsapp' %}hint-whatsapp {% endif %}err-{{ field.name }}"
+                     {% elif field.name == 'whatsapp' %}aria-describedby="hint-whatsapp"{% endif %}>
+              {% if field.name == 'whatsapp' %}<p class="hint" id="hint-whatsapp">Con clave de país, por ejemplo +52 55 1234 5678.</p>{% endif %}
+              {% if field.errors %}<p class="error" id="err-{{ field.name }}">{{ field.errors|join:" " }}</p>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
       </div>
-      <div class="check-capture-consent">
-        <strong>Consentimiento comercial — opcional</strong>
-        <label for="{{ form.commercial.id_for_label }}">{{ form.commercial }}<span>{{ form.commercial.label }}</span></label>
-        {{ form.commercial.errors }}
+      <div class="privacy" role="note" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Protección de tus datos</h2>
+        <div class="privacy-points">
+          <p><strong>Finalidad:</strong> Usamos tus respuestas para generar y mostrar tu diagnóstico y tus datos de contacto para asociarlo a tu solicitud.</p>
+          <p><strong>Conservación prevista:</strong> <span>12 meses</span> desde la finalización del diagnóstico.</p>
+          <p><strong>Disponibilidad:</strong> Guarda el PDF antes de salir. No podrás recuperar el informe desde el portal después de salir o vencer el contexto.</p>
+        </div>
+        <a href="{% url 'privacy' %}?desde=check" target="_blank" rel="noopener noreferrer">Consultar el Aviso de Privacidad ↗ <span class="hint">(se abre en una pestaña nueva)</span></a>
       </div>
-    </div>
-
-    <p class="check-capture-reminder">Guarda el PDF antes de salir. No hay recuperación posterior de este diagnóstico.</p>
-    <button type="submit">Ver mi informe</button>
-  </form>
+      <div class="consents">
+        <div class="consent" role="group" aria-labelledby="service-title">
+          <strong id="service-title">Consentimiento para el servicio — obligatorio</strong>
+          <label for="{{ form.service.id_for_label }}">{{ form.service }}<span>{{ form.service.label }}</span></label>
+          {{ form.service.errors }}
+        </div>
+        <div class="consent" role="group" aria-labelledby="commercial-title" aria-describedby="commercial-note">
+          <strong id="commercial-title">Consentimiento comercial — opcional</strong>
+          <p class="hint consent-note" id="commercial-note">No necesitas aceptarlo para ver tu informe.</p>
+          <label for="{{ form.commercial.id_for_label }}">{{ form.commercial }}<span>{{ form.commercial.label }}</span></label>
+          {{ form.commercial.errors }}
+        </div>
+      </div>
+      <div class="actions">
+        <button class="tool-action tool-action-primary" type="submit">Ver mi informe <span aria-hidden="true">→</span></button>
+      </div>
+    </form>
+  </section>
 </div>
 {% endblock %}
