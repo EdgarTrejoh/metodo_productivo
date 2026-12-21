@@ -83,7 +83,12 @@ class PortalStructureTests(TestCase):
                 self.assertContains(response, f'aria-current="location">{label}</a>')
         self.assertNotContains(self.client.get(reverse('home')), 'aria-label="Ruta de navegación"')
         self.client.post(reverse('start'))
-        self.assertNotContains(self.client.get(reverse('question', args=[1])), 'aria-label="Ruta de navegación"')
+        question = self.client.get(reverse('question', args=[1]))
+        self.assertContains(question, 'aria-label="Ruta de navegación"', count=1)
+        self.assertContains(question, f'<a href="{reverse("home")}">Inicio</a>')
+        self.assertContains(question, f'<a href="{reverse("entry")}">Check PyME</a>')
+        self.assertContains(question, '<span aria-current="page">Cuestionario</span>', count=1)
+        self.assertContains(question, 'aria-current="location">Check PyME</a>')
 
     def test_content_naming_and_broad_brand_message(self):
         response = self.client.get(reverse('home'))

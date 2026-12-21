@@ -1,1 +1,62 @@
-{% extends 'base.html' %}{% block content %}<p class="eyebrow">Pregunta {{ number }} de 8</p><progress value="{{ number }}" max="8" aria-label="Avance del cuestionario"></progress><form method="post">{% csrf_token %}<input type="hidden" name="execution" value="{{ execution }}"><fieldset><legend>{{ form.answer.label }}</legend>{{ form.answer.errors }}{{ form.answer }}</fieldset><div class="actions">{% if previous %}<a href="{% url 'question' previous %}">Anterior</a>{% endif %}<button>{% if number == 8 %}Terminar cuestionario{% else %}Continuar{% endif %}</button></div></form>{% endblock %}
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Pregunta {{ number }} de 8 · Check PyME | Método Productivo{% endblock %}
+{% block meta_description %}Cuestionario de ocho preguntas de Check PyME.{% endblock %}
+{% block seo_meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'check_question.css' %}">{% endblock %}
+{% block main_class %}interior-main check-question{% endblock %}
+{% block content %}
+<div class="question-path">
+  {% include 'includes/breadcrumb.html' with parent_label='Check PyME' parent_url='entry' current='Cuestionario' %}
+</div>
+<section class="question-head" aria-labelledby="page-title">
+  <div class="question-shell">
+    <p class="eyebrow">Check PyME</p>
+    <h1 id="page-title">Pregunta <span class="question-count">{{ number }} de 8</span></h1>
+    <progress value="{{ number }}" max="8" aria-label="Posición en el cuestionario" aria-valuetext="Pregunta {{ number }} de 8"></progress>
+  </div>
+</section>
+<div class="question-shell">
+  <section class="question-card" aria-labelledby="legend">
+    <form method="post" action="{% url 'question' number %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="execution" value="{{ execution }}">
+      <fieldset>
+        <legend id="legend"><span class="sr-only">Pregunta {{ number }} de 8. </span>{{ form.answer.label }}</legend>
+        <p class="hint" id="hint">Selecciona una opción.</p>
+        {% if form.answer.errors %}
+          <div id="error" role="alert">{{ form.answer.errors|join:" " }}</div>
+        {% endif %}
+        <div class="choices">
+          {% for option in form.answer %}
+            <label class="option">
+              <input type="radio" name="{{ form.answer.html_name }}" value="{{ option.data.value }}" required
+                     {% if option.data.selected %}checked{% endif %}
+                     {% if form.answer.errors %}aria-invalid="true" aria-describedby="hint error"{% else %}aria-describedby="hint"{% endif %}>
+              <span>{{ option.choice_label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="actions">
+        {% if previous %}<a href="{% url 'question' previous %}">← Anterior</a>{% endif %}
+        <button type="submit">{% if number == 8 %}Terminar cuestionario{% else %}Continuar →{% endif %}</button>
+      </div>
+    </form>
+  </section>
+  <aside class="leave-note" aria-label="Continuidad del Check">
+    <p>Si sales del Check o tu sesión vence por inactividad, tendrás que comenzar nuevamente.</p>
+    <div class="leave-actions">
+      <form method="post" action="{% url 'exit' %}">
+        {% csrf_token %}
+        <input type="hidden" name="execution" value="{{ execution }}">
+        <button type="submit">Salir del Check</button>
+      </form>
+      <a href="{% url 'privacy' %}?desde=check" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+  {% if form.answer.errors %}<script src="{% static 'check_question.js' %}" defer></script>{% endif %}
+{% endblock %}

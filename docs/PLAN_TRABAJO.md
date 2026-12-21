@@ -43,7 +43,8 @@
 | HV-12.01 · PU-10 · Aviso de privacidad V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de PU-10](#evidencia-de-hv-1201). D-06 pendiente |
 | HV-12.02 · PU-11 · Términos de uso y compra V03-E | **E1 · Implementada y aceptada en local el 18-dic-2026** | [Evidencia y límites](#evidencia-de-hv-1202). D-06 y requisitos comerciales abiertos |
 | CH-01 · Entrada de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-01](#evidencia-de-ch-01). UAT-05 abierta |
-| CH-02–CH-05 | 4 pantallas pendientes | CH-02 espera su prototipo expresamente aprobado por el promotor |
+| CH-02 · Cuestionario de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-02](#evidencia-de-ch-02) |
+| CH-03–CH-05 | 3 pantallas pendientes | CH-03 espera su prototipo expresamente aprobado por el promotor |
 | Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-12.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
@@ -933,3 +934,17 @@ El promotor aprobó el diseño de entrada V04-E sobre `945a630be7aebfe93b65fa535
 **CH-01 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local. Aceptó las seis capturas, las 9/9 comparaciones visuales, las 60/60 comprobaciones de conservación de las veinte pantallas anteriores y las 33/33 comprobaciones Django focalizadas, con las limitaciones del ensayo aislado descritas arriba.
 
 Portal público 11/11, Tienda 6/6, recursos 3/3 y Check PyME **1/5 (20 %)**. Avance acumulado **21/25 (84 %)**. UAT-05 permanece abierta para CH-02 a CH-05 y los elementos complementarios. Siguen pendientes staging, D-06 y la preparación comercial. Se mantiene el Escenario A del 18-ene-2027 con portal, Admin y Tienda comercial operativos desde el primer día. Este cierre local no autoriza la publicación ni la operación LIVE.
+
+### Evidencia de CH-02
+
+El promotor aprobó el diseño `MP_CheckQuestion_V04-E.html` (SHA-256 verificado `227d8a5d04ce32d8413ac31dd85c73390761c6ec2284e6d7264c5aec878bf464`). Base de implementación en main `7eba5051d02c455cf3f66e4958b1220eac7504f6`, CI #83 satisfactoria para esa base.
+
+CH02-A01 a A07 abarcan encabezado azul compacto, número en menta, ajuste móvil de opciones y espacios, advertencia separada de salida y privacidad, botones institucionales, contratos de navegación y breadcrumb alineado. Django aporta las preguntas y respuestas. Solo ante errores se carga el script que limpia atributos de error al cambiar la selección. El aviso se oculta también sin JavaScript. En core/tests.py se sustituyó la expectativa anterior de ausencia de breadcrumb por comprobaciones de la ruta, enlaces y estado activo conforme a A07. Se conservaron los casos existentes.
+
+**Comparación en Chrome.** Ocho preguntas en 1365×900, 390×844, 369×545 y anchos 760, 761, 850, 851, 1050 y 1051 a 900 px de alto. Con referencia reutilizada entre preguntas coincidieron 72/72 geometrías y 45/72 imágenes, con variaciones de borde observadas en escritorio. Al recargar la referencia para cada pregunta coincidieron 72/72 imágenes del área desde la ruta hasta la nota de salida, con Inter local y sin controles del prototipo. La recarga independiente evita arrastrar el estado visual de la pregunta anterior y permite comparar cada render inicial en las mismas condiciones. Se contabilizan una sola vez las 72 combinaciones. Sin desbordamiento horizontal, opciones de al menos 48 px de alto y desplazamiento vertical natural. Se verificaron teclado, foco, movimiento reducido, selección y errores. Conservación de las 21 pantallas anteriores en tres tamaños frente a la base, 63/63. Se guardaron 14 capturas en `qa_artifacts/ch02-*.png`.
+
+**Contratos.** 35/35 pruebas Django focalizadas. Se comprobaron CSRF, execution, rechazo de formularios anteriores y opciones inválidas, inactividad, GET anterior, POST de respuesta y salida, privacidad sin renovación, CHECK_COMPLETED y redirección a captura. En Chrome con y sin JavaScript, volver recupera la respuesta enviada y descarta cambios sin enviar al navegar por Anterior. Solicitudes sintéticas en Django aislado con SQLite en memoria y redirecciones seguidas por el cliente de pruebas. La entrada y los recursos CSS y JS locales respondieron HTTP 200.
+
+**CH-02 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local de los siete ajustes CH02-A01 a CH02-A07. Aceptó las 72 comparaciones definitivas, las 63 comprobaciones de conservación y las 35 pruebas Django focalizadas. Se conservan ambos resultados y las 14 capturas. Sin cambios al motor de diagnóstico, banco de preguntas, modelos ni migraciones.
+
+Portal público 11/11, Tienda 6/6, recursos 3/3 y Check PyME **2/5 (40 %)**. Avance acumulado **22/25 (88 %)**. UAT-05 permanece abierta para CH-03 a CH-05 y los elementos complementarios. Siguen pendientes D-06, staging y la preparación comercial. Se mantiene el Escenario A del 18-ene-2027 con portal público, Admin y Tienda comercial desde el primer día.
