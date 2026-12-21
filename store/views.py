@@ -36,7 +36,9 @@ class RecoveryEmailForm(forms.Form):
 
 
 def _ready(product):
-    return bool(settings.DJANGO_ENV == 'local' and settings.STRIPE_TEST_ADAPTER_ENABLED
+    # Staging solo puede vender en Stripe TEST: no existe adaptador LIVE y el
+    # producto debe declarar stripe_environment == 'test'.
+    return bool(settings.DJANGO_ENV in ('local', 'staging') and settings.STRIPE_TEST_ADAPTER_ENABLED
                 and product.stripe_environment == 'test' and product.stripe_product_id
                 and product.stripe_price_id and product.sellable_file_version_id)
 

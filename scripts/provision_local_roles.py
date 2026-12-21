@@ -1,4 +1,7 @@
-"""One-time role provisioning for the isolated PostgreSQL integration project."""
+"""Idempotent role provisioning for the isolated PostgreSQL integration or staging database.
+
+Must run as the database owner (never as mpint02_web), after migrations.
+"""
 
 import os
 
@@ -7,7 +10,8 @@ from django.db import connection
 from psycopg import sql
 
 
-if settings.DJANGO_ENV != 'local' or os.getenv('PGDATABASE') != 'mp_int_02_integration':
+if (settings.DJANGO_ENV not in ('local', 'staging')
+        or os.getenv('PGDATABASE') != settings.STORE_FINANCE_DATABASE):
     raise SystemExit('This setup is restricted to the isolated integration database.')
 if connection.vendor != 'postgresql':
     raise SystemExit('PostgreSQL is required.')

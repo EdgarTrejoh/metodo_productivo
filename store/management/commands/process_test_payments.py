@@ -30,8 +30,8 @@ class Command(BaseCommand):
         parser.add_argument('--once', action='store_true')
 
     def handle(self, *args, **options):
-        if (settings.DJANGO_ENV != 'local' or not settings.STRIPE_TEST_ADAPTER_ENABLED
-                or os.getenv('PGDATABASE') != 'mp_int_02_integration'):
+        if (settings.DJANGO_ENV not in ('local', 'staging') or not settings.STRIPE_TEST_ADAPTER_ENABLED
+                or os.getenv('PGDATABASE') != settings.STORE_FINANCE_DATABASE):
             raise CommandError('El trabajador solo puede operar en la integración TEST aislada.')
         with connection.cursor() as cursor:
             cursor.execute('SELECT current_user')
