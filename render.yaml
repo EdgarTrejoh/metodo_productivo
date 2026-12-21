@@ -1,0 +1,104 @@
+# Blueprint de Render para STAGING de Método Productivo (Stripe TEST, sin cobros LIVE).
+# Revisar antes de aplicarlo: la región no se puede cambiar después de crear recursos.
+# Las variables con `sync: false` se capturan en el panel de Render al crear el Blueprint;
+# nunca se guardan valores secretos en este archivo. Guía: docs/RENDER_STAGING.md
+services:
+  - type: web
+    name: metodo-productivo-staging
+    runtime: docker
+    plan: 0.5c-512mb            # antes "Starter"; necesario para disco y paso previo
+    region: ohio                # decisión pendiente: ohio o virginia
+    dockerfilePath: ./Dockerfile
+    preDeployCommand: python scripts/render_predeploy.py
+    disk:
+      name: metodo-productivo-staging-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - {key: PORT, value: "8000"}
+      - {key: DJANGO_ENV, value: staging}
+      - {key: DJANGO_DEBUG, value: "0"}
+      - {key: DJANGO_SECRET_KEY, sync: false}         # 50+ caracteres: python -c "import secrets; print(secrets.token_urlsafe(64))"
+      - {key: DJANGO_ALLOWED_HOSTS, sync: false}      # ej. metodo-productivo-staging.onrender.com
+      - {key: DJANGO_CSRF_TRUSTED_ORIGINS, sync: false}  # ej. https://metodo-productivo-staging.onrender.com
+      - {key: CHECKOUT_RETURN_ORIGIN, sync: false}    # mismo origen HTTPS
+      - {key: DB_ENGINE, value: postgresql}
+      - {key: PGHOST, sync: false}                    # host interno de la base, desde su página en Render
+      - {key: PGPORT, value: "5432"}
+      - key: PGDATABASE
+        fromDatabase: {name: metodo-productivo-staging-db, property: database}
+      - key: STORE_FINANCE_DATABASE
+        fromDatabase: {name: metodo-productivo-staging-db, property: database}
+      - {key: PGUSER, value: mpint02_web}             # rol web limitado; lo crea el paso previo
+      - {key: PGPASSWORD, sync: false}                # 40+ caracteres
+      - key: PGOWNERUSER
+        fromDatabase: {name: metodo-productivo-staging-db, property: user}
+      - key: PGOWNERPASSWORD
+        fromDatabase: {name: metodo-productivo-staging-db, property: password}
+      - {key: PGFINANCEUSER, value: mpint02_finance}
+      - {key: PGFINANCEPASSWORD, sync: false}         # 40+ caracteres, distinta de PGPASSWORD
+      - {key: MEDIA_ROOT, value: /var/data/media}
+      - {key: PRIVATE_RESOURCE_ROOT, value: /var/data/private_resources}
+      - {key: PRIVATE_PRODUCT_ROOT, value: /var/data/private_products}
+      - {key: SITE_CONFIG_PATH, value: /etc/secrets/config.yaml}  # subir config.yaml como Secret File
+      - {key: DJANGO_EMAIL_BACKEND, value: django.core.mail.backends.smtp.EmailBackend}
+      - {key: DJANGO_EMAIL_HOST, value: smtp.resend.com}
+      - {key: DJANGO_EMAIL_PORT, value: "587"}
+      - {key: DJANGO_EMAIL_USE_TLS, value: "1"}
+      - {key: DJANGO_EMAIL_HOST_USER, value: resend}
+      - {key: DJANGO_EMAIL_HOST_PASSWORD, sync: false}  # API key de Resend
+      - {key: DJANGO_DEFAULT_FROM_EMAIL, sync: false}   # remitente del dominio verificado en Resend
+      - {key: CONTACT_NOTIFICATION_EMAIL, sync: false}
+      - {key: STORE_TEST_CHECKOUT_ENABLED, value: "0"}
+      - {key: STRIPE_TEST_ADAPTER_ENABLED, value: "1"}
+      - {key: STRIPE_TEST_RESTRICTED_KEY, sync: false}  # rk_test_...
+      - {key: STRIPE_TEST_ACCOUNT_ID, sync: false}      # acct_...
+      - {key: STRIPE_TEST_WEBHOOK_SECRET, sync: false}  # whsec_... del endpoint /tienda/stripe/webhook/ de staging
+
+  # Trabajador financiero TEST. Los cron jobs no ven el disco; este trabajo solo usa la base,
+  # Stripe TEST y correo. Corre cada 5 minutos con --once.
+  - type: cron
+    name: metodo-productivo-staging-finance
+    runtime: docker
+    region: ohio
+    schedule: "*/5 * * * *"
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python manage.py process_test_payments --once
+    envVars:
+      - {key: DJANGO_ENV, value: staging}
+      - {key: DJANGO_DEBUG, value: "0"}
+      - {key: DJANGO_SECRET_KEY, sync: false}         # el mismo valor que el servicio web
+      - {key: DJANGO_ALLOWED_HOSTS, sync: false}
+      - {key: DJANGO_CSRF_TRUSTED_ORIGINS, sync: false}
+      - {key: CHECKOUT_RETURN_ORIGIN, sync: false}
+      - {key: DB_ENGINE, value: postgresql}
+      - {key: PGHOST, sync: false}
+      - {key: PGPORT, value: "5432"}
+      - key: PGDATABASE
+        fromDatabase: {name: metodo-productivo-staging-db, property: database}
+      - key: STORE_FINANCE_DATABASE
+        fromDatabase: {name: metodo-productivo-staging-db, property: database}
+      - {key: PGUSER, value: mpint02_web}
+      - {key: PGPASSWORD, sync: false}
+      - {key: PGFINANCEUSER, value: mpint02_finance}
+      - {key: PGFINANCEPASSWORD, sync: false}
+      - {key: DJANGO_EMAIL_BACKEND, value: django.core.mail.backends.smtp.EmailBackend}
+      - {key: DJANGO_EMAIL_HOST, value: smtp.resend.com}
+      - {key: DJANGO_EMAIL_PORT, value: "587"}
+      - {key: DJANGO_EMAIL_USE_TLS, value: "1"}
+      - {key: DJANGO_EMAIL_HOST_USER, value: resend}
+      - {key: DJANGO_EMAIL_HOST_PASSWORD, sync: false}
+      - {key: DJANGO_DEFAULT_FROM_EMAIL, sync: false}
+      - {key: STORE_TEST_CHECKOUT_ENABLED, value: "0"}
+      - {key: STRIPE_TEST_ADAPTER_ENABLED, value: "1"}
+      - {key: STRIPE_TEST_RESTRICTED_KEY, sync: false}
+      - {key: STRIPE_TEST_ACCOUNT_ID, sync: false}
+
+databases:
+  - name: metodo-productivo-staging-db
+    plan: 0.1c-256mb
+    region: ohio
+    databaseName: metodo_productivo_staging
+    user: mp_staging_owner
+    postgresMajorVersion: "16"   # igual que local y CI
+    ipAllowList: []              # solo red privada de Render

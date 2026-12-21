@@ -49,6 +49,11 @@ else:
 
 STORE_TEST_CHECKOUT_ENABLED = os.getenv('STORE_TEST_CHECKOUT_ENABLED', '0') == '1'
 STRIPE_TEST_ADAPTER_ENABLED = os.getenv('STRIPE_TEST_ADAPTER_ENABLED', '0') == '1'
+# Base aislada donde el trabajador financiero TEST puede operar. En local conserva la
+# integración histórica; en staging debe declararse explícitamente.
+STORE_FINANCE_DATABASE = (required('STORE_FINANCE_DATABASE')
+                          if DJANGO_ENV == 'staging' and STRIPE_TEST_ADAPTER_ENABLED
+                          else os.getenv('STORE_FINANCE_DATABASE', 'mp_int_02_integration'))
 CHECKOUT_RETURN_ORIGIN = os.getenv('CHECKOUT_RETURN_ORIGIN', 'https://example.invalid' if DJANGO_ENV == 'local' else '')
 INSTALLED_APPS = ['django.contrib.admin', 'django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions', 'django.contrib.messages', 'django.contrib.staticfiles', 'django_otp', 'django_otp.plugins.otp_totp', 'leads', 'diagnostics', 'analytics', 'content', 'store']
 MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.contrib.sessions.middleware.SessionMiddleware', 'django.middleware.common.CommonMiddleware', 'django.middleware.csrf.CsrfViewMiddleware', 'django.contrib.auth.middleware.AuthenticationMiddleware', 'django_otp.middleware.OTPMiddleware', 'django.contrib.messages.middleware.MessageMiddleware', 'django.middleware.clickjacking.XFrameOptionsMiddleware', 'core.middleware.CheckContextMiddleware', 'analytics.middleware.PublicNavigationMiddleware']
@@ -68,7 +73,8 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-MEDIA_ROOT = BASE_DIR / 'local_media'
+# Configurable para montar imágenes, Excel y productos en un solo disco persistente (Render).
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', BASE_DIR / 'local_media')).resolve()
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
@@ -79,7 +85,16 @@ EMAIL_BACKEND = os.getenv('DJANGO_EMAIL_BACKEND', 'django.core.mail.backends.loc
 EMAIL_HOST = os.getenv('DJANGO_EMAIL_HOST', 'localhost')
 EMAIL_PORT = int(os.getenv('DJANGO_EMAIL_PORT', '25'))
 EMAIL_TIMEOUT = int(os.getenv('DJANGO_EMAIL_TIMEOUT', '10'))
-DEFAULT_FROM_EMAIL = 'notificaciones@localhost.invalid'
+EMAIL_HOST_USER = os.getenv('DJANGO_EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('DJANGO_EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('DJANGO_EMAIL_USE_TLS', '0') == '1'
+EMAIL_USE_SSL = os.getenv('DJANGO_EMAIL_USE_SSL', '0') == '1'
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    raise ImproperlyConfigured('DJANGO_EMAIL_USE_TLS y DJANGO_EMAIL_USE_SSL son excluyentes.')
+DEFAULT_FROM_EMAIL = os.getenv('DJANGO_DEFAULT_FROM_EMAIL', '').strip() or 'notificaciones@localhost.invalid'
+if (DJANGO_ENV == 'staging' and EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend'
+        and DEFAULT_FROM_EMAIL.endswith('.invalid')):
+    raise ImproperlyConfigured('Staging con SMTP exige DJANGO_DEFAULT_FROM_EMAIL de un dominio verificado.')
 CONTACT_NOTIFICATION_EMAIL = os.getenv('CONTACT_NOTIFICATION_EMAIL', '').strip()
 PRIVATE_RESOURCE_ROOT = Path(os.getenv('PRIVATE_RESOURCE_ROOT', BASE_DIR / 'private_resources')).resolve()
 PRIVATE_PRODUCT_ROOT = Path(os.getenv('PRIVATE_PRODUCT_ROOT', BASE_DIR / 'private_products')).resolve()
