@@ -1,0 +1,122 @@
+/* CH-01 · Check PyME V04-E */
+.site-main.check-entry-main {
+  --mint:#68dec7;
+  --border:#cbd8da;
+  max-width:none;
+  margin:0;
+  padding:0 0 64px;
+  background:#f6f7f5;
+  font-family:var(--portal-font);
+}
+.site-nav a[aria-current="location"] {
+  text-decoration:none;
+  box-shadow:inset 0 -3px 0 var(--green);
+}
+.entry-shell {max-width:1240px; margin:auto; padding:0 28px}
+.entry-shell .breadcrumb {color:#4e6472; padding:18px 0 14px}
+.entry-shell .breadcrumb ol {flex-wrap:wrap}
+.check-entry-main :is(h1,h2,h3) {font-family:inherit; line-height:1.12; font-weight:700}
+.check-entry-main p {margin:0}
+
+.entry-hero {
+  background:var(--navy);
+  color:white;
+  padding:56px max(28px,calc((100% - 1184px)/2)) 60px;
+}
+.entry-hero .eyebrow {
+  color:#9cebdd;
+  font-size:.75rem;
+  font-weight:700;
+  letter-spacing:.09em;
+  margin-bottom:10px;
+}
+.check-entry-main h1 {
+  color:white;
+  max-width:900px;
+  font-size:clamp(2.2rem,3.8vw,3.3rem);
+  letter-spacing:-.04em;
+  line-height:1.1;
+  margin:12px 0 16px;
+}
+.entry-hero h1 span {color:var(--mint)}
+.entry-hero h1:focus {outline:3px solid var(--mint); outline-offset:5px}
+.entry-hero .interior-lead {color:#dbe9f1; max-width:740px; font-size:1.05rem; line-height:1.65}
+.entry-hero .hero-metrics {display:grid; grid-template-columns:repeat(3,minmax(0,150px)); gap:16px; margin:26px 0 0}
+.entry-hero .hero-metrics div {display:flex; flex-direction:column-reverse}
+.entry-hero dt {font-size:.88rem; color:#dbe9f1}
+.entry-hero dd {margin:0; font-size:1.8rem; font-weight:700; color:var(--mint)}
+.entry-hero .hero-cta {margin-top:26px; max-width:560px}
+.entry-hero button {
+  gap:8px;
+  min-height:46px;
+  padding:12px 20px;
+  border:1px solid transparent;
+  border-radius:5px;
+  font:700 .92rem/1.3 var(--portal-font);
+}
+.entry-hero button:hover {background:var(--mint); transform:none}
+.entry-hero .hero-note {margin-top:12px; font-size:.85rem; color:#dbe9f1}
+
+.entry-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);
+  gap:24px;
+  align-items:start;
+  padding-top:30px;
+}
+.entry-grid > :is(section,aside) {
+  background:white;
+  border:1px solid var(--border);
+  border-radius:5px;
+  padding:28px;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.entry-grid > .check-entry-card {border-top:3px solid var(--green)}
+.entry-grid h2 {font-size:1.45rem; letter-spacing:-.02em; margin:0 0 14px}
+.entry-grid .steps {list-style:none; margin:20px 0 0; padding:0; display:grid; gap:20px}
+.entry-grid .steps li {display:grid; grid-template-columns:42px 1fr; gap:14px; align-items:start}
+.entry-grid .steps span {
+  background:var(--green-soft);
+  color:#007a63;
+  font-weight:800;
+  width:42px;
+  height:42px;
+  display:grid;
+  place-items:center;
+  border-radius:5px;
+}
+.entry-grid h3 {font-size:1rem; letter-spacing:normal; margin:0}
+.entry-grid .steps p {margin-top:6px; color:#43566a}
+.entry-grid ul {padding-left:20px; margin:0; color:#43566a}
+.entry-grid ul li {margin-bottom:10px}
+.entry-grid ul li + li {margin-top:6px}
+.entry-grid hr {border:0; border-top:1px solid var(--border); margin:18px 0}
+.entry-grid a {font-weight:700; font-size:.92rem}
+
+@media (max-width:1050px) {
+  .entry-hero {padding:44px 28px}
+}
+@media (max-width:850px) {
+  .entry-grid {grid-template-columns:1fr}
+  .entry-grid > :is(section,aside) {padding:22px}
+}
+@media (max-width:760px) {
+  .entry-shell {padding-inline:16px}
+  .entry-hero {padding:32px 18px 36px}
+  .entry-hero .hero-metrics {gap:8px}
+  .entry-hero button {width:100%}
+  .entry-grid {padding-top:20px}
+  .entry-grid > :is(section,aside) {padding:20px}
+}
+@media (max-width:420px) {
+  .entry-hero {padding:20px 18px 24px}
+  .entry-hero .eyebrow {margin-bottom:5px; font-size:.7rem}
+  .check-entry-main h1 {font-size:clamp(1.75rem,7vw,2.05rem); line-height:1.13; margin:7px 0 9px}
+  .entry-hero .interior-lead {font-size:.95rem; line-height:1.45}
+  .entry-hero .hero-metrics {margin-top:12px}
+  .entry-hero dd {font-size:1.45rem; line-height:1.2}
+  .entry-hero dt {font-size:.78rem}
+  .entry-hero .hero-cta {margin-top:14px}
+  .entry-hero .hero-note {margin-top:7px; font-size:.78rem; line-height:1.4}
+}

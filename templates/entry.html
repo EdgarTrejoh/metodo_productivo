@@ -1,13 +1,58 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Check PyME | Método Productivo{% endblock %}
-{% block main_class %}check-entry-main{% endblock %}
+{% block meta_description %}Check PyME: ocho preguntas para una vista inicial de la gestión de tu negocio.{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="{% static 'check_entry.css' %}">{% endblock %}
+{% block main_class %}interior-main check-entry-main{% endblock %}
 {% block content %}
-{% include 'includes/breadcrumb.html' with current='Check PyME' %}
-<section class="check-entry-card" aria-labelledby="check-entry-title">
-  <p class="eyebrow">Check PyME</p>
-  <h1 id="check-entry-title">Ocho preguntas. Una vista inicial de tu gestión.</h1>
-  <p>Al terminar, deja tus datos para ver y descargar tu informe gratuito, sin crear cuenta.</p>
-  <p>Podrás descargarlo mientras permanezcas en el resultado. Después de salir, generar otro informe requiere contestar nuevamente.</p>
-  <form method="post" action="{% url 'start' %}">{% csrf_token %}<button>Iniciar Check PyME</button></form>
+<div class="entry-shell">
+  {% include 'includes/breadcrumb.html' with current='Check PyME' %}
+</div>
+<section class="entry-hero" aria-labelledby="check-entry-title">
+  <p class="eyebrow">Check PyME · Diagnóstico gratuito</p>
+  <h1 id="check-entry-title" tabindex="-1">Ocho preguntas. <span>Una vista inicial de tu gestión.</span></h1>
+  <p class="interior-lead">Al terminar, deja tus datos para ver y descargar tu informe, sin crear cuenta.</p>
+  <dl class="hero-metrics">
+    <div><dt>Preguntas</dt><dd>8</dd></div>
+    <div><dt>Costo</dt><dd>$0</dd></div>
+    <div><dt>Informe</dt><dd>PDF</dd></div>
+  </dl>
+  <div class="hero-cta">
+    <form method="post" action="{% url 'start' %}">
+      {% csrf_token %}
+      <button type="submit">Iniciar Check PyME <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="hero-note">Gratuito · Sin crear cuenta. Iniciar genera una nueva evaluación.</p>
+  </div>
 </section>
+<div class="entry-shell entry-grid">
+  <section class="check-entry-card" aria-labelledby="steps-title">
+    <h2 id="steps-title">Conoce cómo funciona</h2>
+    <ol class="steps">
+      <li>
+        <span aria-hidden="true">1</span>
+        <div><h3>Responde las ocho preguntas</h3><p>Sobre las prácticas de gestión de tu negocio.</p></div>
+      </li>
+      <li>
+        <span aria-hidden="true">2</span>
+        <div><h3>Completa tus datos</h3><p>Nombre, correo y empresa. El WhatsApp es opcional. No necesitas crear una cuenta.</p></div>
+      </li>
+      <li>
+        <span aria-hidden="true">3</span>
+        <div><h3>Consulta tu diagnóstico</h3><p>Visualiza y descarga tu informe en PDF.</p></div>
+      </li>
+    </ol>
+  </section>
+  <aside aria-labelledby="before-title">
+    <h2 id="before-title">Antes de comenzar</h2>
+    <ul>
+      <li><strong>Guarda tu informe antes de salir.</strong> Podrás descargarlo mientras permanezcas en el resultado. Después de salir, generar otro informe requiere contestar nuevamente.</li>
+      <li><strong>No necesitas compartir cifras ni documentos financieros.</strong> Solo responde preguntas sobre las prácticas de gestión de tu negocio.</li>
+      <li>Es una lectura de prácticas declaradas, no una calificación crediticia ni un dictamen financiero.</li>
+      <li>Si pasan 30 minutos sin actividad registrada, tu sesión del Check vence.</li>
+    </ul>
+    <hr>
+    <p><a href="{% url 'privacy' %}">Consulta el Aviso de privacidad</a></p>
+  </aside>
+</div>
 {% endblock %}

@@ -42,7 +42,8 @@
 | HV-11.03 · RE-03 · Acceso privado y descarga V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de RE-03](#evidencia-de-hv-1103) y [cierre de HV-11](#cierre-de-hv-11) |
 | HV-12.01 · PU-10 · Aviso de privacidad V03-E | **E1 · Implementada y aceptada definitivamente el 18-dic-2026** | [Aceptación de PU-10](#evidencia-de-hv-1201). D-06 pendiente |
 | HV-12.02 · PU-11 · Términos de uso y compra V03-E | **E1 · Implementada y aceptada en local el 18-dic-2026** | [Evidencia y límites](#evidencia-de-hv-1202). D-06 y requisitos comerciales abiertos |
-| CH-01–CH-05 | 5 pantallas pendientes | UAT-05 abierta. Se conservan las aprobaciones previas en su alcance |
+| CH-01 · Entrada de Check PyME V04-E | **E1 · Implementada y aceptada definitivamente en local** | [Evidencia de CH-01](#evidencia-de-ch-01). UAT-05 abierta |
+| CH-02–CH-05 | 4 pantallas pendientes | CH-02 espera su prototipo expresamente aprobado por el promotor |
 | Admin, correos, PDF y errores generales | Fuera de los cierres HV-01 a HV-12.02 | UAT-05 abierta para los elementos complementarios, incluido Admin (OBS-07) |
 
 ### Evidencia de HV-01
@@ -918,3 +919,17 @@ Se ratifica el Escenario A del 18-ene-2027 con Tienda habilitada desde el primer
 - **Control de CI.** Se añadieron casos sin cambiar pruebas anteriores. La CI de cierre se verifica sobre el SHA publicado. Ante cualquier fallo futuro registrar ejecución e intento, etapa, error original, causa, corrección y diferencial, impacto en cobertura y criterios, y resultado posterior. No eliminar casos ni reducir validaciones.
 
 Quedan abiertos los [requisitos del candidato comercial](O-02_PREPARACION_STAGING.md#pu-11--ruta-crítica-del-candidato-comercial) y [D-06](privacidad/D06_EXPEDIENTE_PREPUBLICACION.md). Las cláusulas de aceptación versionada son una propuesta aún pendiente de implementación y acreditación. No se ejecutaron compras, reembolsos ni trámites fiscales.
+
+### Evidencia de CH-01
+
+El promotor aprobó el diseño de entrada V04-E sobre `945a630be7aebfe93b65fa5358ec7911f517618e`. La huella SHA-256 de `MP_CheckEntry_V04-E.html` coincide con `4f3d3da0653fbeffee865056e2e2fc4ec25f3d4839703b5e6c2dc602efe26131`. Se integraron CH01-A01 a CH01-A05 (acento menta, hero compacto hasta 420 px, navegación activa, precisión sobre cifras y documentos financieros, título y descripción). Se conservaron los componentes comunes, el aviso local, los enlaces Django, el inicio por POST con CSRF y D-01/D-02. Sin scripts, controles ni políticas de simulación.
+
+- Chrome local sin JavaScript, Inter y logotipo locales. 9/9 recortes del contenido principal idénticos al prototipo con Inter local, sin simulación y alineados al inicio del main, desde el breadcrumb hasta el final de la tarjeta lateral. Se compararon por separado posición horizontal, dimensiones, tipografía y fondo de cabecera, marca, navegación y pie con Home y Herramientas (9/9 para cada una).
+- 1365×900, 390×844, 369×545 y 760, 761, 850, 851, 1050 y 1051 × 900. Sin desbordamiento horizontal, movimiento reducido y botón completo en el primer viewport. Borde inferior del botón redondeado hacia arriba en 601, 536, 536, 564, 598, 560, 560, 565 y 531 px respectivamente. Seis capturas en `qa_artifacts/ch01-entry-{1365x900,390x844,369x545}[-full].png`.
+- 60/60 comparaciones de conservación de las 20 pantallas anteriores en tres tamaños, con HTML sintético equivalente de plantillas sin cambios y recursos locales frente a HEAD. Se contabiliza una sola serie. Sin repetir recorridos operativos.
+- 33/33 comprobaciones Django en memoria (28 del flujo, 4 de estructura y navegación y 1 de contrato adicional ejecutada en memoria). Se verificaron inicio y sustitución de ejecución, rechazo de GET y CSRF inválido, primera pregunta, ocho respuestas, captura, sesión, privacidad, informe y revocación sin alterar las pruebas existentes.
+- Chrome con y sin JavaScript en escritorio y móvil compacto respectivamente. Hover, foco por teclado y envío con Enter. Se interceptó el POST del navegador para procesarlo exclusivamente con Django en memoria y CSRF activo. El primer intento de seguir el 302 directamente en el navegador volvió a la entrada por falta de sesión compartida con la base aislada. Se verificaron el 302 y el GET de la primera pregunta en la misma sesión de prueba y se devolvió ese HTML a Chrome. Una ejecución y un evento CHECK_STARTED por inicio. No se acredita así un recorrido operativo completo con sesión real.
+
+**CH-01 cerrada.** El promotor otorgó el VoBo definitivo a la implementación visual y funcional local. Aceptó las seis capturas, las 9/9 comparaciones visuales, las 60/60 comprobaciones de conservación de las veinte pantallas anteriores y las 33/33 comprobaciones Django focalizadas, con las limitaciones del ensayo aislado descritas arriba.
+
+Portal público 11/11, Tienda 6/6, recursos 3/3 y Check PyME **1/5 (20 %)**. Avance acumulado **21/25 (84 %)**. UAT-05 permanece abierta para CH-02 a CH-05 y los elementos complementarios. Siguen pendientes staging, D-06 y la preparación comercial. Se mantiene el Escenario A del 18-ene-2027 con portal, Admin y Tienda comercial operativos desde el primer día. Este cierre local no autoriza la publicación ni la operación LIVE.
